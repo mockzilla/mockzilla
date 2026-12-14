@@ -215,6 +215,7 @@ func (r *Router) register(
 	serviceDB := r.storage.NewDB(cfg.Name, cfg.History.Duration)
 	handler := handlerFactory(serviceDB)
 	mwParams := middleware.NewParams(cfg, serviceDB)
+	mwParams.SetUpstreamAllowPrivate(r.config.Upstream != nil && r.config.Upstream.AllowPrivate)
 
 	registerSubRouter := func(subRouter chi.Router) {
 		// Resource resolver (must be before other middleware that read the resource path)

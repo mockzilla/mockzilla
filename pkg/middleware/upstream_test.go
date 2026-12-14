@@ -36,7 +36,7 @@ func TestCreateUpstreamRequestMiddleware(t *testing.T) {
 		req.Header.Set("Authorization", "Bearer 123")
 		req.Header.Set("X-Test", "test")
 
-		params := newTestParams(&config.ServiceConfig{
+		params := newLocalUpstreamParams(&config.ServiceConfig{
 			Name: "test",
 			BehaviorConfig: config.BehaviorConfig{Upstream: &config.UpstreamConfig{
 				URL: upstreamServer.URL,
@@ -73,7 +73,7 @@ func TestCreateUpstreamRequestMiddleware(t *testing.T) {
 		w := NewBufferedResponseWriter()
 		req := httptest.NewRequest(http.MethodPost, "/test/resource", nil)
 
-		params := newTestParams(&config.ServiceConfig{
+		params := newLocalUpstreamParams(&config.ServiceConfig{
 			Name: "test",
 			BehaviorConfig: config.BehaviorConfig{Upstream: &config.UpstreamConfig{
 				URL: upstreamServer.URL,
@@ -108,7 +108,7 @@ func TestCreateUpstreamRequestMiddleware(t *testing.T) {
 		req.Header.Set("X-Mockzilla-Latency", "200ms")
 		req.Header.Set("X-Mockzilla-Context", "eyJmb28iOiJiYXIifQ==")
 
-		params := newTestParams(&config.ServiceConfig{
+		params := newLocalUpstreamParams(&config.ServiceConfig{
 			Name: "test",
 			BehaviorConfig: config.BehaviorConfig{Upstream: &config.UpstreamConfig{
 				URL: upstreamServer.URL,
@@ -141,7 +141,7 @@ func TestCreateUpstreamRequestMiddleware(t *testing.T) {
 		req.Header.Set("Cookie", "session=abc")
 		req.Header.Set("X-Mockzilla-Upstream-Headers", "Smartum-Version,X-Custom")
 
-		params := newTestParams(&config.ServiceConfig{
+		params := newLocalUpstreamParams(&config.ServiceConfig{
 			Name: "test",
 			BehaviorConfig: config.BehaviorConfig{Upstream: &config.UpstreamConfig{
 				URL: upstreamServer.URL,
@@ -159,6 +159,39 @@ func TestCreateUpstreamRequestMiddleware(t *testing.T) {
 		assert.Empty(receivedHeaders.Get("X-Mockzilla-Upstream-Headers"))
 	})
 
+	t.Run("X-Mockzilla headers are never forwarded even when listed in the allowlist", func(t *testing.T) {
+		var receivedHeaders http.Header
+		upstreamServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			receivedHeaders = r.Header.Clone()
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"ok":true}`))
+		}))
+		defer upstreamServer.Close()
+
+		w := NewBufferedResponseWriter()
+		req := httptest.NewRequest(http.MethodGet, "/test/foo", nil)
+		req.Header.Set("X-Custom", "keep-me")
+		req.Header.Set("X-Mockzilla-Latency", "200ms")
+		req.Header.Set("X-Mockzilla-Context", "eyJmb28iOiJiYXIifQ==")
+		req.Header.Set("X-Mockzilla-Upstream-Headers", "X-Custom,X-Mockzilla-Latency,x-mockzilla-context,X-Mockzilla-Upstream-Headers")
+
+		params := newLocalUpstreamParams(&config.ServiceConfig{
+			Name: "test",
+			BehaviorConfig: config.BehaviorConfig{Upstream: &config.UpstreamConfig{
+				URL: upstreamServer.URL,
+			}},
+		})
+
+		f := CreateUpstreamRequestMiddleware(params)
+		f(handler).ServeHTTP(w, req)
+		waitForAsync()
+
+		assert.Equal("keep-me", receivedHeaders.Get("X-Custom"))
+		for name := range receivedHeaders {
+			assert.False(strings.HasPrefix(name, "X-Mockzilla-"), "forwarded %s", name)
+		}
+	})
+
 	t.Run("query parameters are forwarded to upstream", func(t *testing.T) {
 		var receivedURL string
 		upstreamServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -171,7 +204,7 @@ func TestCreateUpstreamRequestMiddleware(t *testing.T) {
 		w := NewBufferedResponseWriter()
 		req := httptest.NewRequest(http.MethodGet, "/test/payment/charge?reference=abc-123&amount=1000", nil)
 
-		params := newTestParams(&config.ServiceConfig{
+		params := newLocalUpstreamParams(&config.ServiceConfig{
 			Name: "test",
 			BehaviorConfig: config.BehaviorConfig{Upstream: &config.UpstreamConfig{
 				URL: upstreamServer.URL,
@@ -197,7 +230,7 @@ func TestCreateUpstreamRequestMiddleware(t *testing.T) {
 		w := NewBufferedResponseWriter()
 		req := httptest.NewRequest(http.MethodGet, "/test/foo", nil)
 
-		params := newTestParams(&config.ServiceConfig{
+		params := newLocalUpstreamParams(&config.ServiceConfig{
 			Name: "test",
 			BehaviorConfig: config.BehaviorConfig{Upstream: &config.UpstreamConfig{
 				URL: upstreamServer.URL,
@@ -231,7 +264,7 @@ func TestCreateUpstreamRequestMiddleware(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/test/gzip", nil)
 		req.Header.Set("Accept-Encoding", "gzip")
 
-		params := newTestParams(&config.ServiceConfig{
+		params := newLocalUpstreamParams(&config.ServiceConfig{
 			Name: "test",
 			BehaviorConfig: config.BehaviorConfig{Upstream: &config.UpstreamConfig{
 				URL: upstreamServer.URL,
@@ -258,7 +291,7 @@ func TestCreateUpstreamRequestMiddleware(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/test/headers", nil)
 		req.Header.Set("Authorization", "Bearer original")
 
-		params := newTestParams(&config.ServiceConfig{
+		params := newLocalUpstreamParams(&config.ServiceConfig{
 			Name: "test",
 			BehaviorConfig: config.BehaviorConfig{Upstream: &config.UpstreamConfig{
 				URL: upstreamServer.URL,
@@ -288,7 +321,7 @@ func TestCreateUpstreamRequestMiddleware(t *testing.T) {
 		w := NewBufferedResponseWriter()
 		req := httptest.NewRequest(http.MethodGet, "/test/source", nil)
 
-		params := newTestParams(&config.ServiceConfig{
+		params := newLocalUpstreamParams(&config.ServiceConfig{
 			Name: "test",
 			BehaviorConfig: config.BehaviorConfig{Upstream: &config.UpstreamConfig{
 				URL: upstreamServer.URL,
@@ -316,7 +349,7 @@ func TestCreateUpstreamRequestMiddleware(t *testing.T) {
 		body := io.NopCloser(strings.NewReader(`{"foo": "bar"}`))
 		req := httptest.NewRequest(http.MethodPost, "/foo/resource", body)
 
-		params := newTestParams(&config.ServiceConfig{
+		params := newLocalUpstreamParams(&config.ServiceConfig{
 			Name: "foo",
 			BehaviorConfig: config.BehaviorConfig{Upstream: &config.UpstreamConfig{
 				URL: upstreamServer.URL,
@@ -359,7 +392,7 @@ func TestCreateUpstreamRequestMiddleware(t *testing.T) {
 		}))
 		defer upstreamServer.Close()
 
-		params := newTestParams(&config.ServiceConfig{
+		params := newLocalUpstreamParams(&config.ServiceConfig{
 			Name:  "test",
 			Cache: &config.CacheConfig{Requests: true},
 			BehaviorConfig: config.BehaviorConfig{Upstream: &config.UpstreamConfig{
@@ -397,7 +430,7 @@ func TestCreateUpstreamRequestMiddleware(t *testing.T) {
 		w := NewBufferedResponseWriter()
 		req := httptest.NewRequest(http.MethodGet, "/foo", nil)
 
-		params := newTestParams(&config.ServiceConfig{
+		params := newLocalUpstreamParams(&config.ServiceConfig{
 			Name:           "test",
 			BehaviorConfig: config.BehaviorConfig{Upstream: &config.UpstreamConfig{}},
 		})
@@ -419,7 +452,7 @@ func TestCreateUpstreamRequestMiddleware(t *testing.T) {
 		w := NewBufferedResponseWriter()
 		req := httptest.NewRequest(http.MethodGet, "/test/foo", nil)
 
-		params := newTestParams(&config.ServiceConfig{
+		params := newLocalUpstreamParams(&config.ServiceConfig{
 			Name: "test",
 			BehaviorConfig: config.BehaviorConfig{Upstream: &config.UpstreamConfig{
 				URL: upstreamServer.URL,
@@ -437,7 +470,7 @@ func TestCreateUpstreamRequestMiddleware(t *testing.T) {
 		w := NewBufferedResponseWriter()
 		req := httptest.NewRequest(http.MethodGet, "/test/foo", nil)
 
-		params := newTestParams(&config.ServiceConfig{
+		params := newLocalUpstreamParams(&config.ServiceConfig{
 			Name: "test",
 			BehaviorConfig: config.BehaviorConfig{Upstream: &config.UpstreamConfig{
 				URL: "ht tps://example.com",
@@ -461,7 +494,7 @@ func TestCreateUpstreamRequestMiddleware(t *testing.T) {
 		w := NewBufferedResponseWriter()
 		req := httptest.NewRequest(http.MethodGet, "/test/foo", nil)
 
-		params := newTestParams(&config.ServiceConfig{
+		params := newLocalUpstreamParams(&config.ServiceConfig{
 			Name: "test",
 			BehaviorConfig: config.BehaviorConfig{Upstream: &config.UpstreamConfig{
 				URL:     upstreamServer.URL,
@@ -487,7 +520,7 @@ func TestCreateUpstreamRequestMiddleware(t *testing.T) {
 		w := NewBufferedResponseWriter()
 		req := httptest.NewRequest(http.MethodGet, "/test/foo", nil)
 
-		params := newTestParams(&config.ServiceConfig{
+		params := newLocalUpstreamParams(&config.ServiceConfig{
 			Name: "test",
 			BehaviorConfig: config.BehaviorConfig{Upstream: &config.UpstreamConfig{
 				URL: upstreamServer.URL,
@@ -514,7 +547,7 @@ func TestCreateUpstreamRequestMiddleware(t *testing.T) {
 		w := NewBufferedResponseWriter()
 		req := httptest.NewRequest(http.MethodGet, "/test/foo", nil)
 
-		params := newTestParams(&config.ServiceConfig{
+		params := newLocalUpstreamParams(&config.ServiceConfig{
 			Name: "test",
 			BehaviorConfig: config.BehaviorConfig{Upstream: &config.UpstreamConfig{
 				URL: upstreamServer.URL,
@@ -539,7 +572,7 @@ func TestCreateUpstreamRequestMiddleware(t *testing.T) {
 		w := NewBufferedResponseWriter()
 		req := httptest.NewRequest(http.MethodGet, "/test/foo", nil)
 
-		params := newTestParams(&config.ServiceConfig{
+		params := newLocalUpstreamParams(&config.ServiceConfig{
 			Name: "test",
 			BehaviorConfig: config.BehaviorConfig{Upstream: &config.UpstreamConfig{
 				URL: upstreamServer.URL,
@@ -565,7 +598,7 @@ func TestCreateUpstreamRequestMiddleware(t *testing.T) {
 		w := NewBufferedResponseWriter()
 		req := httptest.NewRequest(http.MethodGet, "/test/foo", nil)
 
-		params := newTestParams(&config.ServiceConfig{
+		params := newLocalUpstreamParams(&config.ServiceConfig{
 			Name: "test",
 			BehaviorConfig: config.BehaviorConfig{Upstream: &config.UpstreamConfig{
 				URL: upstreamServer.URL,
@@ -589,7 +622,7 @@ func TestCreateUpstreamRequestMiddleware(t *testing.T) {
 		w := NewBufferedResponseWriter()
 		req := httptest.NewRequest(http.MethodGet, "/test/foo", nil)
 
-		params := newTestParams(&config.ServiceConfig{
+		params := newLocalUpstreamParams(&config.ServiceConfig{
 			Name: "test",
 			BehaviorConfig: config.BehaviorConfig{Upstream: &config.UpstreamConfig{
 				URL:    upstreamServer.URL,
@@ -614,7 +647,7 @@ func TestCreateUpstreamRequestMiddleware(t *testing.T) {
 		w := NewBufferedResponseWriter()
 		req := httptest.NewRequest(http.MethodGet, "/test/foo", nil)
 
-		params := newTestParams(&config.ServiceConfig{
+		params := newLocalUpstreamParams(&config.ServiceConfig{
 			Name: "test",
 			BehaviorConfig: config.BehaviorConfig{Upstream: &config.UpstreamConfig{
 				URL: upstreamServer.URL,
@@ -637,7 +670,7 @@ func TestCreateUpstreamRequestMiddleware(t *testing.T) {
 		}))
 		defer upstreamServer.Close()
 
-		params := newTestParams(&config.ServiceConfig{
+		params := newLocalUpstreamParams(&config.ServiceConfig{
 			Name: "test",
 			BehaviorConfig: config.BehaviorConfig{Upstream: &config.UpstreamConfig{
 				URL:           upstreamServer.URL,
@@ -677,7 +710,7 @@ func TestCreateUpstreamRequestMiddleware(t *testing.T) {
 		}))
 		defer upstreamServer.Close()
 
-		params := newTestParams(&config.ServiceConfig{
+		params := newLocalUpstreamParams(&config.ServiceConfig{
 			Name: "test",
 			BehaviorConfig: config.BehaviorConfig{Upstream: &config.UpstreamConfig{
 				URL:           upstreamServer.URL,
@@ -727,7 +760,7 @@ func TestCreateUpstreamRequestMiddleware(t *testing.T) {
 		}))
 		defer upstreamServer.Close()
 
-		params := newTestParams(&config.ServiceConfig{
+		params := newLocalUpstreamParams(&config.ServiceConfig{
 			Name: "test",
 			BehaviorConfig: config.BehaviorConfig{Upstream: &config.UpstreamConfig{
 				URL:           upstreamServer.URL,
@@ -759,7 +792,7 @@ func TestCreateUpstreamRequestMiddleware(t *testing.T) {
 		}))
 		defer upstreamServer.Close()
 
-		params := newTestParams(&config.ServiceConfig{
+		params := newLocalUpstreamParams(&config.ServiceConfig{
 			Name: "test",
 			BehaviorConfig: config.BehaviorConfig{Upstream: &config.UpstreamConfig{
 				URL: upstreamServer.URL,
@@ -793,7 +826,7 @@ func TestCreateUpstreamRequestMiddleware(t *testing.T) {
 		w := NewBufferedResponseWriter()
 		req := httptest.NewRequest(http.MethodGet, "/test/foo", nil)
 
-		params := newTestParams(&config.ServiceConfig{
+		params := newLocalUpstreamParams(&config.ServiceConfig{
 			Name: "test",
 			BehaviorConfig: config.BehaviorConfig{Upstream: &config.UpstreamConfig{
 				URL: upstreamServer.URL,
@@ -811,6 +844,104 @@ func TestCreateUpstreamRequestMiddleware(t *testing.T) {
 		assert.Equal(http.StatusBadGateway, w.statusCode)
 	})
 
+}
+
+func TestUpstreamURLHeader(t *testing.T) {
+	assert := assert2.New(t)
+
+	newServer := func(body string, hits *int) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			*hits++
+			_, _ = w.Write([]byte(body))
+		}))
+	}
+	fallback := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("generated"))
+	})
+	run := func(svc *config.ServiceConfig, header *string) string {
+		params := newLocalUpstreamParams(svc)
+		req := httptest.NewRequest(http.MethodGet, "/test/foo", nil)
+		if header != nil {
+			req.Header.Set("X-Mockzilla-Upstream-Url", *header)
+		}
+		w := NewBufferedResponseWriter()
+		CreateConfigOverrideMiddleware(params)(CreateUpstreamRequestMiddleware(params)(fallback)).ServeHTTP(w, req)
+		waitForAsync()
+		return string(w.buf)
+	}
+	str := func(s string) *string { return &s }
+
+	t.Run("ignored when no upstream is configured", func(t *testing.T) {
+		hits := 0
+		srv := newServer("header upstream", &hits)
+		defer srv.Close()
+
+		assert.Equal("generated", run(&config.ServiceConfig{Name: "test"}, str(srv.URL)))
+		assert.Equal(0, hits)
+	})
+
+	t.Run("replaces a service-level upstream", func(t *testing.T) {
+		svcHits, hdrHits := 0, 0
+		svcSrv := newServer("service upstream", &svcHits)
+		defer svcSrv.Close()
+		hdrSrv := newServer("header upstream", &hdrHits)
+		defer hdrSrv.Close()
+
+		svc := &config.ServiceConfig{
+			Name:           "test",
+			BehaviorConfig: config.BehaviorConfig{Upstream: &config.UpstreamConfig{URL: svcSrv.URL}},
+		}
+		assert.Equal("header upstream", run(svc, str(hdrSrv.URL)))
+		assert.Equal(0, svcHits)
+		assert.Equal(1, hdrHits)
+		assert.Equal(svcSrv.URL, svc.Upstream.URL)
+	})
+
+	t.Run("replaces an endpoint-level upstream", func(t *testing.T) {
+		svcHits, epHits, hdrHits := 0, 0, 0
+		svcSrv := newServer("service upstream", &svcHits)
+		defer svcSrv.Close()
+		epSrv := newServer("endpoint upstream", &epHits)
+		defer epSrv.Close()
+		hdrSrv := newServer("header upstream", &hdrHits)
+		defer hdrSrv.Close()
+
+		svc := &config.ServiceConfig{
+			Name:           "test",
+			BehaviorConfig: config.BehaviorConfig{Upstream: &config.UpstreamConfig{URL: svcSrv.URL}},
+			Endpoints: map[string]map[string]*config.EndpointConfig{
+				"/foo": {http.MethodGet: {BehaviorConfig: config.BehaviorConfig{Upstream: &config.UpstreamConfig{URL: epSrv.URL}}}},
+			},
+		}
+		assert.Equal("endpoint upstream", run(svc, nil))
+		assert.Equal("header upstream", run(svc, str(hdrSrv.URL)))
+		assert.Equal(1, epHits)
+		assert.Equal(1, hdrHits)
+		assert.Equal(0, svcHits)
+		assert.Equal(epSrv.URL, svc.Endpoints["/foo"][http.MethodGet].Upstream.URL)
+	})
+
+	t.Run("empty header disables a service-level and an endpoint-level upstream", func(t *testing.T) {
+		hits := 0
+		srv := newServer("upstream", &hits)
+		defer srv.Close()
+
+		svc := &config.ServiceConfig{
+			Name:           "test",
+			BehaviorConfig: config.BehaviorConfig{Upstream: &config.UpstreamConfig{URL: srv.URL}},
+		}
+		assert.Equal("generated", run(svc, str("")))
+
+		svc = &config.ServiceConfig{
+			Name: "test",
+			Endpoints: map[string]map[string]*config.EndpointConfig{
+				"/foo": {http.MethodGet: {BehaviorConfig: config.BehaviorConfig{Upstream: &config.UpstreamConfig{URL: srv.URL}}}},
+			},
+		}
+		assert.Equal("generated", run(svc, str("")))
+		assert.Equal(0, hits)
+		assert.Equal(srv.URL, svc.Endpoints["/foo"][http.MethodGet].Upstream.URL)
+	})
 }
 
 func TestGetUpstreamError(t *testing.T) {
@@ -864,7 +995,7 @@ func TestUpstreamHistorySourceHeader(t *testing.T) {
 
 		w := NewBufferedResponseWriter()
 		req := httptest.NewRequest(http.MethodGet, "/test/foo", nil)
-		params := newTestParams(&config.ServiceConfig{
+		params := newLocalUpstreamParams(&config.ServiceConfig{
 			Name: "test",
 			BehaviorConfig: config.BehaviorConfig{Upstream: &config.UpstreamConfig{
 				URL: upstreamServer.URL,
@@ -893,7 +1024,7 @@ func TestUpstreamHistorySourceHeader(t *testing.T) {
 
 		w := NewBufferedResponseWriter()
 		req := httptest.NewRequest(http.MethodGet, "/test/foo", nil)
-		params := newTestParams(&config.ServiceConfig{
+		params := newLocalUpstreamParams(&config.ServiceConfig{
 			Name: "test",
 			BehaviorConfig: config.BehaviorConfig{Upstream: &config.UpstreamConfig{
 				URL: upstreamServer.URL,

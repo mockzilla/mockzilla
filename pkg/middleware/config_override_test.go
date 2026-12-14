@@ -126,35 +126,14 @@ func TestApplyOverrides(t *testing.T) {
 		assert.Equal(50*time.Millisecond, result.Latency)
 	})
 
-	t.Run("overrides Upstream-Url", func(t *testing.T) {
+	t.Run("Upstream-Url does not touch the config", func(t *testing.T) {
 		original := &config.ServiceConfig{
 			BehaviorConfig: config.BehaviorConfig{Upstream: &config.UpstreamConfig{URL: "http://old.com"}},
 		}
 		result := applyOverrides(original, []configOverride{
 			{key: headerUpstreamURL, value: "http://new.com"},
 		})
-		assert.Equal("http://new.com", result.Upstream.URL)
-	})
-
-	t.Run("empty Upstream-Url sets Upstream to nil", func(t *testing.T) {
-		original := &config.ServiceConfig{
-			BehaviorConfig: config.BehaviorConfig{Upstream: &config.UpstreamConfig{URL: "http://old.com"}},
-		}
-		result := applyOverrides(original, []configOverride{
-			{key: headerUpstreamURL, value: ""},
-		})
-		assert.Nil(result.Upstream)
-		// Original unchanged
-		assert.NotNil(original.Upstream)
-	})
-
-	t.Run("creates Upstream if nil and URL provided", func(t *testing.T) {
-		original := &config.ServiceConfig{}
-		result := applyOverrides(original, []configOverride{
-			{key: headerUpstreamURL, value: "http://new.com"},
-		})
-		assert.NotNil(result.Upstream)
-		assert.Equal("http://new.com", result.Upstream.URL)
+		assert.Equal("http://old.com", result.Upstream.URL)
 	})
 
 	t.Run("overrides Validate-Request true on service with no Validate config", func(t *testing.T) {

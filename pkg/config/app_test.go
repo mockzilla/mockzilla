@@ -232,6 +232,8 @@ homeURL: /home
 serviceURL: /api
 contextAreaPrefix: ctx-
 disableUI: true
+upstream:
+  allowPrivate: true
 history:
   duration: 10m
 replay:
@@ -248,11 +250,38 @@ editor:
 		assert.Equal("/api", cfg.ServiceURL)
 		assert.Equal("ctx-", cfg.ContextAreaPrefix)
 		assert.True(cfg.DisableUI)
+		assert.True(cfg.Upstream.AllowPrivate)
 		assert.Equal(10*time.Minute, cfg.History.Duration)
 		assert.Equal(2*time.Hour, cfg.Replay.Duration)
 		assert.Equal("monokai", cfg.Editor.Theme)
 		assert.Equal(14, cfg.Editor.FontSize)
 		assert.Equal("/base", cfg.Paths.Base)
+	})
+
+	t.Run("upstream.allowPrivate and its env var", func(t *testing.T) {
+		withBlock := []byte("upstream:\n  allowPrivate: true\n")
+		tests := []struct {
+			name string
+			yml  []byte
+			env  string
+			want bool
+		}{
+			{"env true, no upstream block", []byte("title: x\n"), "true", true},
+			{"file true, env false", withBlock, "false", false},
+			{"file true, no env", withBlock, "", true},
+			{"neither", []byte("title: x\n"), "", false},
+			{"empty upstream block, env true", []byte("upstream: {}\n"), "true", true},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				if tt.env != "" {
+					t.Setenv("APP_UPSTREAM_ALLOW_PRIVATE", tt.env)
+				}
+				cfg, err := NewAppConfigFromBytes(tt.yml, "/base")
+				assert.NoError(err)
+				assert.Equal(tt.want, cfg.Upstream.AllowPrivate)
+			})
+		}
 	})
 
 	t.Run("uses defaults for missing fields", func(t *testing.T) {

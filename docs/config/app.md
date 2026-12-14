@@ -125,6 +125,39 @@ storage:
 | `storage.redis.password` | string | - | Redis password |
 | `storage.redis.db` | int | `0` | Redis database number |
 
+## Upstream Configuration
+
+```yaml
+upstream:
+  allowPrivate: false
+```
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `upstream.allowPrivate` | bool | `false` | Allow upstream requests to loopback, private, shared (`100.64.0.0/10`), unspecified, multicast and broadcast addresses. Cloud metadata addresses are refused either way. See [Upstream address restrictions](../how-it-works.md#upstream-address-restrictions) |
+
+This is an app setting, not a service setting. Service configs are written by whoever writes the mocks. This is the server operator's policy.
+
+### When to turn `allowPrivate` on
+
+Rule of thumb: on when only you and your team can call the server, off when people you do not trust can.
+
+Turn it on when only you or your team can call the server and the upstream is meant to be on a private address. Examples:
+
+- your own API on localhost (`http://localhost:3000`)
+- another docker-compose container (`http://api:8080`, a private `172.x` address)
+- a Kubernetes service (`http://payments.staging.svc`, a `10.x` address)
+- an internal staging API on a company network or VPN
+
+Leave it off (the default) when people you do not trust can call the server, for example a shared or public instance. Every upstream is then expected to be a public API.
+
+Cloud metadata addresses are refused either way, so turning it on never exposes instance credentials.
+
+### Upgrading to 2.12.0
+
+- Upstreams on a private address (localhost, a docker-compose container, a Kubernetes service, an internal network) are now refused by default. Set `upstream.allowPrivate: true` in `app.yml`, or `APP_UPSTREAM_ALLOW_PRIVATE=true`, to keep them working.
+- The `X-Mockzilla-Upstream-Url` header no longer switches upstream on for a service that has none. It only replaces the URL of an upstream that is already configured. See [Overriding the upstream per request](../how-it-works.md#overriding-the-upstream-per-request).
+
 ## Environment Variables
 
 Environment variables override file values:
@@ -133,6 +166,7 @@ Environment variables override file values:
 |----------|-----------|
 | `APP_BASE_URL` | `baseURL` |
 | `APP_INTERNAL_URL` | `internalURL` |
+| `APP_UPSTREAM_ALLOW_PRIVATE` | `upstream.allowPrivate` |
 | `ROUTER_HISTORY_DURATION` | `history.duration` |
 | `ROUTER_REPLAY_DURATION` | `replay.duration` |
 | `STORAGE_TYPE` | `storage.type` |

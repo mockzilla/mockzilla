@@ -16,6 +16,28 @@ import (
 
 const upstreamErrorKey ctxKey = "upstreamError"
 
+const upstreamOverrideKey ctxKey = "upstreamOverride"
+
+// upstreamOverride is the X-Mockzilla-Upstream-Url header of a request.
+// An empty url turns upstream off; a non-empty one only replaces an upstream that is already configured.
+type upstreamOverride struct {
+	url string
+}
+
+// applyUpstreamOverride returns the upstream to use for the request. It never mutates cfg.
+func applyUpstreamOverride(req *http.Request, cfg *config.UpstreamConfig) *config.UpstreamConfig {
+	o, ok := req.Context().Value(upstreamOverrideKey).(*upstreamOverride)
+	if !ok || cfg == nil || cfg.URL == "" {
+		return cfg
+	}
+	if o.url == "" {
+		return nil
+	}
+	cp := *cfg
+	cp.URL = o.url
+	return &cp
+}
+
 const stickySourceTable = "sticky_source"
 
 // GetUpstreamError returns the upstream error string stored in the request context, if any.
@@ -53,6 +75,7 @@ func CreateUpstreamRequestMiddleware(params *Params) func(http.Handler) http.Han
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 			svcCfg := params.GetServiceConfig(req)
 			cfg := svcCfg.GetUpstream(getEndpointPath(req, svcCfg.Name), req.Method)
+			cfg = applyUpstreamOverride(req, cfg)
 			if cfg == nil || cfg.URL == "" {
 				next.ServeHTTP(w, req)
 				return
@@ -163,7 +186,8 @@ func getUpstreamResponse(log *slog.Logger, svcCfg *config.ServiceConfig, cfg *co
 	}
 
 	client := http.Client{
-		Timeout: timeout,
+		Timeout:   timeout,
+		Transport: upstreamTransportFor(params.upstreamAllowPrivate),
 	}
 
 	history := params.DB().History()
@@ -228,7 +252,8 @@ func getUpstreamResponse(log *slog.Logger, svcCfg *config.ServiceConfig, cfg *co
 		}
 	}
 
-	log.Info("Received successful upstream response", "body", string(body))
+	log.Info("Received successful upstream response", "status", statusCode, "bytes", len(body))
+	log.Debug("Upstream response body", "body", string(body))
 
 	contentType := resp.Header.Get("Content-Type")
 
@@ -281,8 +306,8 @@ func upstreamHistoryHeaders(h http.Header) []string {
 }
 
 // cleanUpstreamHeaders removes internal X-Mockzilla-* headers from the request
-// before forwarding to upstream. When X-Mockzilla-Upstream-Headers is present,
-// only the listed headers are kept (all others are removed).
+// before forwarding to upstream, even when listed. When X-Mockzilla-Upstream-Headers
+// is present, only the listed headers are kept (all others are removed).
 func cleanUpstreamHeaders(req *http.Request) {
 	allowList := req.Header.Get(headerPrefix + headerUpstreamHeaders)
 
@@ -290,19 +315,20 @@ func cleanUpstreamHeaders(req *http.Request) {
 		dropBrowserHeaders(req)
 	}
 
+	var allowed map[string]struct{}
 	if allowList != "" {
-		allowed := parseUpstreamHeadersList(allowList)
-		for name := range req.Header {
-			if _, ok := allowed[http.CanonicalHeaderKey(name)]; !ok {
-				req.Header.Del(name)
-			}
-		}
-		return
+		allowed = parseUpstreamHeadersList(allowList)
 	}
 
 	for name := range req.Header {
-		if strings.HasPrefix(name, headerPrefix) {
+		if strings.HasPrefix(http.CanonicalHeaderKey(name), headerPrefix) {
 			req.Header.Del(name)
+			continue
+		}
+		if allowed != nil {
+			if _, ok := allowed[http.CanonicalHeaderKey(name)]; !ok {
+				req.Header.Del(name)
+			}
 		}
 	}
 }

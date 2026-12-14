@@ -63,6 +63,12 @@ func newTestRouter(t *testing.T) *Router {
 	return NewRouter(WithConfigOption(cfg))
 }
 
+func newLocalUpstreamRouter(t *testing.T) *Router {
+	cfg := config.NewDefaultAppConfig(t.TempDir())
+	cfg.Upstream.AllowPrivate = true
+	return NewRouter(WithConfigOption(cfg))
+}
+
 // stubStorage is a registered driver that records that NewRouter picked it.
 type stubStorage struct{ db.Storage }
 
@@ -789,7 +795,7 @@ cache:
 		}))
 		defer upstreamServer.Close()
 
-		router := newTestRouter(t)
+		router := newLocalUpstreamRouter(t)
 
 		cfgBytes := []byte(`
 upstream:
@@ -833,7 +839,7 @@ upstream:
 		}))
 		defer upstreamServer.Close()
 
-		router := newTestRouter(t)
+		router := newLocalUpstreamRouter(t)
 
 		cfgBytes := []byte(`
 upstream:
@@ -1326,7 +1332,7 @@ func TestRegisterHTTPHandler(t *testing.T) {
 		}))
 		defer upstreamServer.Close()
 
-		router := newTestRouter(t)
+		router := newLocalUpstreamRouter(t)
 
 		cfgBytes := []byte(`
 upstream:

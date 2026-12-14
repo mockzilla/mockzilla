@@ -69,3 +69,9 @@ func latestHistory(params *Params) *db.HistoryEntry {
 func waitForAsync() {
 	time.Sleep(10 * time.Millisecond)
 }
+
+func newLocalUpstreamParams(serviceCfg *config.ServiceConfig) *Params {
+	p := newTestParams(serviceCfg)
+	p.SetUpstreamAllowPrivate(true)
+	return p
+}

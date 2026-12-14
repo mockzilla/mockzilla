@@ -22,15 +22,16 @@ type AppConfig struct {
 	// Empty means assets are served with relative paths (default).
 	AssetsURL string `yaml:"assetsURL" env:"APP_ASSETS_URL"`
 
-	ContextAreaPrefix string            `yaml:"contextAreaPrefix"`
-	DisableUI         bool              `yaml:"disableUI" env:"APP_DISABLE_UI"`
-	Paths             Paths             `yaml:"-"`
-	Editor            *EditorConfig     `yaml:"editor"`
-	History           *AppHistoryConfig `yaml:"history"`
-	Replay            *AppReplayConfig  `yaml:"replay"`
-	Storage           *StorageConfig    `yaml:"storage"`
-	BasicAuth         *BasicAuthConfig  `yaml:"basicAuth"`
-	Extra             map[string]any    `yaml:"extra"`
+	ContextAreaPrefix string             `yaml:"contextAreaPrefix"`
+	DisableUI         bool               `yaml:"disableUI" env:"APP_DISABLE_UI"`
+	Paths             Paths              `yaml:"-"`
+	Editor            *EditorConfig      `yaml:"editor"`
+	History           *AppHistoryConfig  `yaml:"history"`
+	Replay            *AppReplayConfig   `yaml:"replay"`
+	Upstream          *AppUpstreamConfig `yaml:"upstream"`
+	Storage           *StorageConfig     `yaml:"storage"`
+	BasicAuth         *BasicAuthConfig   `yaml:"basicAuth"`
+	Extra             map[string]any     `yaml:"extra"`
 }
 
 const (
@@ -77,6 +78,12 @@ type AppReplayConfig struct {
 	Duration time.Duration `yaml:"duration" env:"ROUTER_REPLAY_DURATION"`
 }
 
+// AppUpstreamConfig is the server operator's policy for upstream calls. It is
+// app-level on purpose: service configs are written by whoever writes the mocks.
+type AppUpstreamConfig struct {
+	AllowPrivate bool `yaml:"allowPrivate" env:"APP_UPSTREAM_ALLOW_PRIVATE"`
+}
+
 // BasicAuthConfig gates the API Explorer UI with HTTP Basic Auth. It is active
 // only when User and a password (PasswordHash or Password) are set. PasswordHash
 // is the control-plane path: the platform stamps a SHA-256 hash so plaintext
@@ -104,6 +111,7 @@ func NewDefaultAppConfig(baseDir string) *AppConfig {
 		},
 		History:   NewDefaultAppHistoryConfig(),
 		Replay:    NewDefaultAppReplayConfig(),
+		Upstream:  &AppUpstreamConfig{},
 		Storage:   &StorageConfig{Type: StorageTypeMemory},
 		BasicAuth: &BasicAuthConfig{},
 		Extra:     make(map[string]any),
@@ -134,6 +142,9 @@ func NewAppConfigFromBytes(bts []byte, baseDir string) (*AppConfig, error) {
 	}
 	if cfg.BasicAuth == nil {
 		cfg.BasicAuth = &BasicAuthConfig{}
+	}
+	if cfg.Upstream == nil {
+		cfg.Upstream = &AppUpstreamConfig{}
 	}
 
 	if err := env.Parse(cfg); err != nil {

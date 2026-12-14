@@ -35,6 +35,8 @@ type Params struct {
 	log              *slog.Logger
 	router           chi.Routes
 	historyTransform HistoryTransformFunc
+
+	upstreamAllowPrivate bool
 }
 
 // NewParams creates a new Params instance with the given configuration and database.
@@ -75,6 +77,11 @@ func (p *Params) GetServiceConfig(req *http.Request) *config.ServiceConfig {
 		return cfg
 	}
 	return p.serviceConfig
+}
+
+// SetUpstreamAllowPrivate lets the upstream client reach loopback, private and other non-public addresses.
+func (p *Params) SetUpstreamAllowPrivate(v bool) {
+	p.upstreamAllowPrivate = v
 }
 
 // SetRouter stores the router for resource path resolution at request time.

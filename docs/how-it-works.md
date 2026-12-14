@@ -37,7 +37,7 @@ This is useful for testing, debugging, or handling special cases without modifyi
 |--------|--------|-------------|
 | `X-Mockzilla-Cache-Requests` | `true` / `false` | Enable/disable request caching |
 | `X-Mockzilla-Latency` | Duration (e.g., `100ms`, `1s`) | Override latency |
-| `X-Mockzilla-Upstream-Url` | URL or empty string | Override upstream URL (empty disables upstream) |
+| `X-Mockzilla-Upstream-Url` | URL or empty string | Replace the upstream URL for this request, only when an upstream is already configured for it (empty disables upstream). See [Overriding the upstream per request](#overriding-the-upstream-per-request) |
 | `X-Mockzilla-Replay` | `body:f1,f2;query:f3` or `f1,f2` (or empty) | Activate replay; optionally override match fields |
 
 ### Response Headers
@@ -56,7 +56,7 @@ The web UI provides a **Config Overrides** accordion in the generator view. This
 1. Navigate to a service and select a resource
 2. Expand the **Config Overrides** accordion
 3. Check the box next to any setting you want to override:
-   - **Upstream URL**: Enter a URL to redirect requests, or leave empty to disable upstream (forces mock response)
+   - **Upstream URL**: Enter a URL to send requests to instead of the configured upstream (needs an upstream already configured), or leave empty to disable upstream (forces mock response)
    - **Cache Requests**: Select `true` to enable caching or `false` to disable
    - **Latency**: Enter a duration like `100ms` or `2s`
 4. Click refresh to send the request with your overrides
@@ -75,7 +75,7 @@ curl -H "X-Mockzilla-Latency: 500ms" http://localhost:2200/petstore/pets
 # Disable upstream proxy (force mock response)
 curl -H "X-Mockzilla-Upstream-Url: " http://localhost:2200/petstore/pets
 
-# Redirect to a different upstream
+# Use a different upstream (only when the service or endpoint already has one)
 curl -H "X-Mockzilla-Upstream-Url: https://api.example.com" http://localhost:2200/petstore/pets
 
 # Combine multiple overrides
@@ -162,6 +162,46 @@ upstream:
 By default, `400-499` (except `401`, `403`) are returned directly. This is configurable via `fail-on`,
 which also supports response body matching to refine when to fail or fall through to the generator.
 See [Service Config - Fail-On](config/service.md#fail-on) for details.
+
+### Overriding the upstream per request
+
+`X-Mockzilla-Upstream-Url` only works on a request that already has an upstream. The upstream for a request
+is the matched endpoint's `upstream` if it has one, else the service-level `upstream`.
+
+- Non-empty header, upstream configured: the header's URL replaces that upstream's URL for this request only.
+  The rest of its settings (timeout, headers, `fail-on`) stay. This works for endpoint-level upstreams too.
+- Non-empty header, no upstream configured: ignored, as if the header were absent.
+- Empty header: upstream is off for this request.
+
+The shared config is never changed. The new URL is subject to the [upstream address restrictions](#upstream-address-restrictions).
+
+### Upstream address restrictions
+
+The address Mockzilla actually connects to is checked at connect time, so redirects and
+host names that resolve to a blocked address are covered too. A refused address is logged as
+`upstream address not allowed: <ip> (<reason>)` and the request falls back to the mock handler.
+
+Always refused, with no option to turn it off. These are cloud metadata addresses
+(logged as `upstream address not allowed: 169.254.169.254 (cloud metadata address)`):
+
+- `169.254.0.0/16` and `fe80::/10` (link-local)
+- `fd00:ec2::/32` (AWS instance services over IPv6)
+- `100.100.100.200`
+
+IPv4-mapped and similar IPv6 forms (such as `::ffff:169.254.169.254`) are matched as the IPv4 address.
+
+Refused by default, unless `upstream.allowPrivate: true` is set in `app.yml` (or `APP_UPSTREAM_ALLOW_PRIVATE=true`,
+which wins over the file): loopback (`127.0.0.0/8`, `::1`), private (`10.0.0.0/8`, `172.16.0.0/12`,
+`192.168.0.0/16`, `fc00::/7`), shared (`100.64.0.0/10`), unspecified (`0.0.0.0/8`, `::`), multicast and broadcast.
+The log line names the fix: `upstream address not allowed: 127.0.0.1 (private address; set upstream.allowPrivate: true to allow it)`.
+Turn it on when only you or your team can call the server. See [when to turn it on](config/app.md#when-to-turn-allowprivate-on).
+
+Proxy environment variables (`HTTP_PROXY` and friends) are honoured in both modes. The target of a proxied
+request is checked before the request goes to the proxy, using a local lookup, with the same rules as above.
+A name that only the proxy can resolve is not checked. The proxy address itself may be private.
+It comes from the server's environment, so it is trusted.
+
+`X-Mockzilla-*` request headers are never forwarded upstream, even when listed in `X-Mockzilla-Upstream-Headers`.
 
 ## Response Caching
 

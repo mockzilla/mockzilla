@@ -300,7 +300,7 @@ file out of version control. Existing services are unaffected until regenerated.
 
 ## Upstream Proxy
 
-Forward requests to a real backend:
+Forward requests to a real backend. An upstream on a private address (localhost, a docker-compose container, an internal network) needs `upstream.allowPrivate: true` in [app.yml](app.md#upstream-configuration).
 
 ```yaml
 upstream:

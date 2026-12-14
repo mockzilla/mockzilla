@@ -77,6 +77,13 @@ func CreateConfigOverrideMiddleware(params *Params) func(http.Handler) http.Hand
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 			overrides := parseConfigOverrides(req.Header)
 
+			for _, o := range overrides {
+				if o.key == headerUpstreamURL {
+					ctx := context.WithValue(req.Context(), upstreamOverrideKey, &upstreamOverride{url: o.value})
+					req = req.WithContext(ctx)
+				}
+			}
+
 			if len(overrides) > 0 {
 				cfg := applyOverrides(params.serviceConfig, overrides)
 				ctx := context.WithValue(req.Context(), serviceConfigKey, cfg)
@@ -167,11 +174,6 @@ func applyOverrides(original *config.ServiceConfig, overrides []configOverride) 
 		cfg.Cache = &cacheCopy
 	}
 
-	if original.Upstream != nil {
-		upstreamCopy := *original.Upstream
-		cfg.Upstream = &upstreamCopy
-	}
-
 	// Always deep-copy Validate even if nil so a per-request override
 	// can write into a fresh struct without mutating the service-level
 	// config or leaving the override invisible.
@@ -201,17 +203,6 @@ func applyOverride(cfg *config.ServiceConfig, o configOverride) {
 	case headerLatency:
 		if d, err := time.ParseDuration(o.value); err == nil {
 			cfg.Latency = d
-		}
-
-	case headerUpstreamURL:
-		// Empty string means disable upstream
-		if o.value == "" {
-			cfg.Upstream = nil
-		} else {
-			if cfg.Upstream == nil {
-				cfg.Upstream = &config.UpstreamConfig{}
-			}
-			cfg.Upstream.URL = o.value
 		}
 
 	case headerValidateRequest:
