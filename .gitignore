@@ -17,6 +17,7 @@ resources/data/services
 resources/data/config.yml
 resources/data/contexts
 testdata/specs*/**/*
+/testdata/
 site
 .env
 *.so
