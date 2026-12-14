@@ -1,10 +1,13 @@
 package middleware
 
 import (
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"strconv"
 	"testing"
 
 	"github.com/mockzilla/mockzilla/v2/pkg/config"
@@ -53,8 +56,8 @@ func TestIsBlockedUpstreamAddr(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ip := netip.MustParseAddr(tt.ip)
-			assert2.Equal(t, tt.wantAllowPrivate, isBlockedUpstreamAddr(ip, true), "allowPrivate on")
-			assert2.Equal(t, tt.wantStrict, isBlockedUpstreamAddr(ip, false), "allowPrivate off")
+			assert2.Equal(t, tt.wantAllowPrivate, blockedReason(ip, true) != "", "allowPrivate on")
+			assert2.Equal(t, tt.wantStrict, blockedReason(ip, false) != "", "allowPrivate off")
 		})
 	}
 }
@@ -124,7 +127,7 @@ func TestUpstreamAddressGuard(t *testing.T) {
 		assert.Equal(0, hits)
 
 		params = newTestParams(svcWithUpstream(srv.URL))
-		params.SetUpstreamAllowPrivate(true)
+		_ = params.SetUpstreamConfig(&config.AppUpstreamConfig{AllowPrivate: true})
 		upErr = ""
 		w = run(params, httptest.NewRequest(http.MethodGet, "/test/foo", nil), &upErr)
 		assert.Equal("from upstream", string(w.buf))
@@ -151,7 +154,7 @@ func TestUpstreamAddressGuard(t *testing.T) {
 		assert.Equal(0, hits)
 
 		params = newTestParams(svcWithUpstream("http://example.invalid"))
-		params.SetUpstreamAllowPrivate(true)
+		_ = params.SetUpstreamConfig(&config.AppUpstreamConfig{AllowPrivate: true})
 		upErr = ""
 		w = run(params, newReq(), &upErr)
 		assert.Equal("from upstream", string(w.buf))
@@ -166,7 +169,7 @@ func TestUpstreamAddressGuard(t *testing.T) {
 
 		var upErr string
 		params := newTestParams(svcWithUpstream(srv.URL))
-		params.SetUpstreamAllowPrivate(true)
+		_ = params.SetUpstreamConfig(&config.AppUpstreamConfig{AllowPrivate: true})
 		w := run(params, httptest.NewRequest(http.MethodGet, "/test/foo", nil), &upErr)
 
 		assert.Equal("generated", string(w.buf))
@@ -245,7 +248,7 @@ func TestUpstreamTransportProxy(t *testing.T) {
 	defer proxy.Close()
 	proxyURL, _ := url.Parse(proxy.URL)
 
-	tr := newUpstreamTransport(false, func(*http.Request) (*url.URL, error) { return proxyURL, nil })
+	tr := newUpstreamTransport(false, nil, func(*http.Request) (*url.URL, error) { return proxyURL, nil })
 	client := &http.Client{Transport: tr}
 
 	resp, err := client.Get("http://203.0.113.10/")
@@ -259,4 +262,232 @@ func TestUpstreamTransportProxy(t *testing.T) {
 	_, err = client.Get("http://127.0.0.1:9/")
 	assert2.ErrorIs(t, err, errUpstreamAddressNotAllowed)
 	assert2.Len(t, seen, 1)
+}
+
+func TestUpstreamAllowHosts(t *testing.T) {
+	hits := 0
+	newServer := func() *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			hits++
+			_, _ = w.Write([]byte("from upstream"))
+		}))
+	}
+
+	run := func(t *testing.T, upstream *config.AppUpstreamConfig, upstreamURL string, header string) (string, string) {
+		t.Helper()
+		cfg := &config.ServiceConfig{
+			Name:           "test",
+			BehaviorConfig: config.BehaviorConfig{Upstream: &config.UpstreamConfig{URL: upstreamURL}},
+		}
+		params := newTestParams(cfg)
+		assert2.NoError(t, params.SetUpstreamConfig(upstream))
+		var upErr string
+		next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			upErr = GetUpstreamError(r)
+			_, _ = w.Write([]byte("generated"))
+		})
+		req := httptest.NewRequest(http.MethodGet, "/test/foo", nil)
+		if header != "" {
+			req.Header.Set("X-Mockzilla-Upstream-Url", header)
+		}
+		w := NewBufferedResponseWriter()
+		CreateConfigOverrideMiddleware(params)(CreateUpstreamRequestMiddleware(params)(next)).ServeHTTP(w, req)
+		waitForAsync()
+		return string(w.buf), upErr
+	}
+
+	t.Run("Listed private host is reached with allowPrivate off", func(t *testing.T) {
+		assert := assert2.New(t)
+		srv := newServer()
+		defer srv.Close()
+		hits = 0
+		body, upErr := run(t, &config.AppUpstreamConfig{AllowHosts: []string{srv.Listener.Addr().String()}}, srv.URL, "")
+		assert.Equal("from upstream", body)
+		assert.Empty(upErr)
+		assert.Equal(1, hits)
+	})
+
+	t.Run("Listed host without a port is reached on any port", func(t *testing.T) {
+		assert := assert2.New(t)
+		srv := newServer()
+		defer srv.Close()
+		hits = 0
+		body, _ := run(t, &config.AppUpstreamConfig{AllowHosts: []string{"127.0.0.1"}}, srv.URL, "")
+		assert.Equal("from upstream", body)
+		assert.Equal(1, hits)
+	})
+
+	t.Run("Unlisted host is refused", func(t *testing.T) {
+		assert := assert2.New(t)
+		srv := newServer()
+		defer srv.Close()
+		hits = 0
+		body, upErr := run(t, &config.AppUpstreamConfig{AllowPrivate: true, AllowHosts: []string{"api.example.com"}}, srv.URL, "")
+		assert.Equal("generated", body)
+		assert.Contains(upErr, "upstream host not allowed: 127.0.0.1 (not in upstream.allowHosts)")
+		assert.Equal(0, hits)
+	})
+
+	t.Run("Listed host with another port is refused", func(t *testing.T) {
+		assert := assert2.New(t)
+		srv := newServer()
+		defer srv.Close()
+		hits = 0
+		_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
+		other := fmt.Sprintf("127.0.0.1:%d", func() int { n, _ := strconv.Atoi(port); return n + 1 }())
+		body, upErr := run(t, &config.AppUpstreamConfig{AllowHosts: []string{other}}, srv.URL, "")
+		assert.Equal("generated", body)
+		assert.Contains(upErr, "upstream host not allowed")
+		assert.Equal(0, hits)
+	})
+
+	t.Run("Private host is refused when the list is empty and allowPrivate is off", func(t *testing.T) {
+		assert := assert2.New(t)
+		srv := newServer()
+		defer srv.Close()
+		hits = 0
+		_, upErr := run(t, &config.AppUpstreamConfig{}, srv.URL, "")
+		assert.Contains(upErr, "upstream address not allowed: 127.0.0.1 (private address")
+		assert.Equal(0, hits)
+	})
+
+	t.Run("Listed metadata address is still refused", func(t *testing.T) {
+		assert := assert2.New(t)
+		body, upErr := run(t, &config.AppUpstreamConfig{AllowPrivate: true, AllowHosts: []string{"169.254.169.254"}}, "http://169.254.169.254", "")
+		assert.Equal("generated", body)
+		assert.Contains(upErr, "upstream address not allowed: 169.254.169.254 (cloud metadata address)")
+	})
+
+	t.Run("Header pointing at an unlisted host is refused", func(t *testing.T) {
+		assert := assert2.New(t)
+		srv := newServer()
+		defer srv.Close()
+		hits = 0
+		listed := &config.AppUpstreamConfig{AllowHosts: []string{srv.Listener.Addr().String()}}
+		body, upErr := run(t, listed, "http://example.invalid", "http://localhost:"+portOf(srv))
+		assert.Equal("generated", body)
+		assert.Contains(upErr, "upstream host not allowed: localhost")
+		assert.Equal(0, hits)
+
+		body, _ = run(t, listed, "http://example.invalid", srv.URL)
+		assert.Equal("from upstream", body)
+		assert.Equal(1, hits)
+	})
+
+	t.Run("Redirect from a listed host to an unlisted one is refused", func(t *testing.T) {
+		assert := assert2.New(t)
+		target := newServer()
+		defer target.Close()
+		hits = 0
+		redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, target.URL, http.StatusFound)
+		}))
+		defer redirector.Close()
+
+		body, upErr := run(t, &config.AppUpstreamConfig{AllowHosts: []string{redirector.Listener.Addr().String()}}, redirector.URL, "")
+		assert.Equal("generated", body)
+		assert.Contains(upErr, "upstream host not allowed: 127.0.0.1")
+		assert.Equal(0, hits)
+
+		body, _ = run(t, &config.AppUpstreamConfig{AllowHosts: []string{"127.0.0.1"}}, redirector.URL, "")
+		assert.Equal("from upstream", body)
+	})
+
+	t.Run("Refusal never matches fail-on", func(t *testing.T) {
+		assert := assert2.New(t)
+		_, upErr := run(t, &config.AppUpstreamConfig{AllowHosts: []string{"a.example.com"}}, "http://b.example.com", "")
+		assert.Contains(upErr, "upstream host not allowed: b.example.com")
+	})
+
+	t.Run("Setter returns an error for a bad entry", func(t *testing.T) {
+		assert := assert2.New(t)
+		params := newTestParams(&config.ServiceConfig{Name: "test"})
+		err := params.SetUpstreamConfig(&config.AppUpstreamConfig{AllowHosts: []string{"https://x.com"}})
+		assert.ErrorIs(err, config.ErrInvalidAllowHosts)
+	})
+
+	t.Run("Equal configs share one transport", func(t *testing.T) {
+		assert := assert2.New(t)
+		a, _ := upstreamTransportFor(&config.AppUpstreamConfig{AllowHosts: []string{"a.com"}})
+		b, _ := upstreamTransportFor(&config.AppUpstreamConfig{AllowHosts: []string{"a.com"}})
+		c, _ := upstreamTransportFor(&config.AppUpstreamConfig{AllowHosts: []string{"c.com"}})
+		d, _ := upstreamTransportFor(&config.AppUpstreamConfig{AllowPrivate: true})
+		assert.Same(a, b)
+		assert.NotSame(a, c)
+		assert.NotSame(a, d)
+	})
+
+	t.Run("Zero Params refuses private addresses", func(t *testing.T) {
+		assert := assert2.New(t)
+		var p Params
+		assert.Same(defaultUpstreamTransport, p.transport())
+	})
+}
+
+func portOf(srv *httptest.Server) string {
+	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
+	return port
+}
+
+func TestHostGateThroughProxy(t *testing.T) {
+	var seen []string
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r.Host)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer proxy.Close()
+	proxyURL, _ := url.Parse(proxy.URL)
+	viaProxy := func(*http.Request) (*url.URL, error) { return proxyURL, nil }
+
+	hosts, err := config.ParseAllowHosts([]string{"203.0.113.10", "10.1.2.3", "169.254.169.254"})
+	assert2.NoError(t, err)
+	client := &http.Client{Transport: newUpstreamTransport(false, hosts, viaProxy)}
+
+	resp, err := client.Get("http://203.0.113.10/")
+	assert2.NoError(t, err)
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	resp, err = client.Get("http://10.1.2.3/")
+	assert2.NoError(t, err, "a listed private target may go through the proxy")
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	assert2.Equal(t, []string{"203.0.113.10", "10.1.2.3"}, seen)
+
+	_, err = client.Get("http://203.0.113.99/")
+	assert2.ErrorIs(t, err, errUpstreamHostNotAllowed)
+
+	_, err = client.Get("http://169.254.169.254/")
+	assert2.ErrorIs(t, err, errUpstreamAddressNotAllowed)
+	assert2.Len(t, seen, 2)
+}
+
+func TestGuardProxyListedTargets(t *testing.T) {
+	proxyURL, _ := url.Parse("http://proxy.example:3128")
+	via := func(*http.Request) (*url.URL, error) { return proxyURL, nil }
+	hosts, err := config.ParseAllowHosts([]string{"10.1.2.3", "localhost", "169.254.169.254"})
+	assert2.NoError(t, err)
+	g := &upstreamGuard{hosts: hosts}
+
+	tests := []struct {
+		name    string
+		target  string
+		wantErr error
+	}{
+		{"Listed private IP goes to the proxy", "http://10.1.2.3/", nil},
+		{"Listed loopback name goes to the proxy", "http://localhost/", nil},
+		{"Unlisted private IP is refused", "http://10.9.9.9/", errUpstreamAddressNotAllowed},
+		{"Listed metadata address is still refused", "http://169.254.169.254/", errUpstreamAddressNotAllowed},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := g.guardProxy(via)(httptest.NewRequest(http.MethodGet, tt.target, nil))
+			if tt.wantErr == nil {
+				assert2.NoError(t, err)
+				return
+			}
+			assert2.ErrorIs(t, err, tt.wantErr)
+		})
+	}
 }

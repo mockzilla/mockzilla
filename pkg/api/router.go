@@ -1,6 +1,8 @@
 package api
 
 import (
+	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -78,6 +80,12 @@ func NewRouter(options ...RouterOption) *Router {
 	// its own storage driver. Building it first bound every caller to whatever
 	// app.yml happened to sit in the working directory.
 	res.storage = db.NewStorage(res.config.Storage)
+
+	if res.config.Upstream != nil {
+		if err := res.config.Upstream.Validate(); err != nil {
+			panic(err)
+		}
+	}
 
 	if err := createUIFileStructure(res.config); err != nil {
 		slog.Error("Failed to create ui file structure", "error", err)
@@ -215,7 +223,9 @@ func (r *Router) register(
 	serviceDB := r.storage.NewDB(cfg.Name, cfg.History.Duration)
 	handler := handlerFactory(serviceDB)
 	mwParams := middleware.NewParams(cfg, serviceDB)
-	mwParams.SetUpstreamAllowPrivate(r.config.Upstream != nil && r.config.Upstream.AllowPrivate)
+	if err := mwParams.SetUpstreamConfig(r.config.Upstream); err != nil {
+		panic(err)
+	}
 
 	registerSubRouter := func(subRouter chi.Router) {
 		// Resource resolver (must be before other middleware that read the resource path)
@@ -388,6 +398,9 @@ func loadAppConfig(baseDir string) *config.AppConfig {
 	}
 
 	cfg, err := config.NewAppConfigFromBytes(data, baseDir)
+	if errors.Is(err, config.ErrInvalidAllowHosts) {
+		panic(fmt.Errorf("%s: %w", appConfigPath, err))
+	}
 	if err != nil {
 		slog.Error("Failed to parse app config, using defaults", "error", err, "path", appConfigPath)
 		cfg = config.NewDefaultAppConfig(baseDir)

@@ -187,7 +187,7 @@ func getUpstreamResponse(log *slog.Logger, svcCfg *config.ServiceConfig, cfg *co
 
 	client := http.Client{
 		Timeout:   timeout,
-		Transport: upstreamTransportFor(params.upstreamAllowPrivate),
+		Transport: params.transport(),
 	}
 
 	history := params.DB().History()

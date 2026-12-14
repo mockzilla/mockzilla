@@ -72,6 +72,6 @@ func waitForAsync() {
 
 func newLocalUpstreamParams(serviceCfg *config.ServiceConfig) *Params {
 	p := newTestParams(serviceCfg)
-	p.SetUpstreamAllowPrivate(true)
+	_ = p.SetUpstreamConfig(&config.AppUpstreamConfig{AllowPrivate: true})
 	return p
 }

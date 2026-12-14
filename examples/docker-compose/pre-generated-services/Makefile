@@ -22,7 +22,7 @@ check-fmt:
 	fi
 
 # renovate: datasource=go
-govulncheck_module = golang.org/x/vuln/cmd/govulncheck@v1.1.4
+govulncheck_module = golang.org/x/vuln/cmd/govulncheck@v1.11.0
 
 .PHONY: vulncheck
 vulncheck:
