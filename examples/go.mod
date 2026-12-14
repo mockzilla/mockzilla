@@ -1,6 +1,6 @@
 module github.com/mockzilla/mockzilla/v2/examples
 
-go 1.26.9
+go 1.27.5
 
 replace github.com/mockzilla/mockzilla/v2 => ../
 
