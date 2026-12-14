@@ -102,6 +102,9 @@ func BuildSetup(args []string) (*Setup, error) {
 	_ = os.MkdirAll(baseDir, 0o755)
 
 	appCfg, err := loadAppConfig(rootFromArgs(positional), baseDir)
+	if errors.Is(err, config.ErrInvalidAllowHosts) {
+		return nil, err
+	}
 	if err != nil {
 		slog.Warn("Failed to load app.yml, using defaults", "error", err)
 		appCfg = config.NewDefaultAppConfig(baseDir)
@@ -113,6 +116,11 @@ func BuildSetup(args []string) (*Setup, error) {
 	// Env vars override the file/default values via struct tags.
 	if err := env.Parse(appCfg); err != nil {
 		slog.Error("Failed to apply env overrides", "error", err)
+	}
+	if appCfg.Upstream != nil {
+		if err := appCfg.Upstream.Validate(); err != nil {
+			return nil, err
+		}
 	}
 	if appCfg.History != nil && appCfg.History.Enabled != nil && !*appCfg.History.Enabled {
 		appCfg.History.URL = ""
