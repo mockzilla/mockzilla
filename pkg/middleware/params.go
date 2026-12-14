@@ -36,7 +36,7 @@ type Params struct {
 	router           chi.Routes
 	historyTransform HistoryTransformFunc
 
-	upstreamAllowPrivate bool
+	upstreamTransport http.RoundTripper
 }
 
 // NewParams creates a new Params instance with the given configuration and database.
@@ -79,9 +79,22 @@ func (p *Params) GetServiceConfig(req *http.Request) *config.ServiceConfig {
 	return p.serviceConfig
 }
 
-// SetUpstreamAllowPrivate lets the upstream client reach loopback, private and other non-public addresses.
-func (p *Params) SetUpstreamAllowPrivate(v bool) {
-	p.upstreamAllowPrivate = v
+// SetUpstreamPolicy sets the rules for upstream calls: which hosts are allowed
+// and whether private addresses may be dialed. A bad allowHosts entry is an error.
+func (p *Params) SetUpstreamPolicy(policy UpstreamPolicy) error {
+	rt, err := upstreamTransportFor(policy)
+	if err != nil {
+		return err
+	}
+	p.upstreamTransport = rt
+	return nil
+}
+
+func (p *Params) transport() http.RoundTripper {
+	if p.upstreamTransport != nil {
+		return p.upstreamTransport
+	}
+	return defaultUpstreamTransport
 }
 
 // SetRouter stores the router for resource path resolution at request time.

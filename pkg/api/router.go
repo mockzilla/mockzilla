@@ -1,6 +1,8 @@
 package api
 
 import (
+	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -79,11 +81,27 @@ func NewRouter(options ...RouterOption) *Router {
 	// app.yml happened to sit in the working directory.
 	res.storage = db.NewStorage(res.config.Storage)
 
+	if res.config.Upstream != nil {
+		if err := res.config.Upstream.Validate(); err != nil {
+			panic(err)
+		}
+	}
+
 	if err := createUIFileStructure(res.config); err != nil {
 		slog.Error("Failed to create ui file structure", "error", err)
 	}
 
 	return res
+}
+
+func (r *Router) upstreamPolicy() middleware.UpstreamPolicy {
+	if r.config.Upstream == nil {
+		return middleware.UpstreamPolicy{}
+	}
+	return middleware.UpstreamPolicy{
+		AllowPrivate: r.config.Upstream.AllowPrivate,
+		AllowHosts:   r.config.Upstream.AllowHosts,
+	}
 }
 
 // RegisterService registers a service with the router.
@@ -215,7 +233,9 @@ func (r *Router) register(
 	serviceDB := r.storage.NewDB(cfg.Name, cfg.History.Duration)
 	handler := handlerFactory(serviceDB)
 	mwParams := middleware.NewParams(cfg, serviceDB)
-	mwParams.SetUpstreamAllowPrivate(r.config.Upstream != nil && r.config.Upstream.AllowPrivate)
+	if err := mwParams.SetUpstreamPolicy(r.upstreamPolicy()); err != nil {
+		panic(err)
+	}
 
 	registerSubRouter := func(subRouter chi.Router) {
 		// Resource resolver (must be before other middleware that read the resource path)
@@ -388,6 +408,9 @@ func loadAppConfig(baseDir string) *config.AppConfig {
 	}
 
 	cfg, err := config.NewAppConfigFromBytes(data, baseDir)
+	if errors.Is(err, config.ErrInvalidAllowHosts) {
+		panic(fmt.Errorf("%s: %w", appConfigPath, err))
+	}
 	if err != nil {
 		slog.Error("Failed to parse app config, using defaults", "error", err, "path", appConfigPath)
 		cfg = config.NewDefaultAppConfig(baseDir)

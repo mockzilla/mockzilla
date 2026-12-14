@@ -1370,3 +1370,35 @@ upstream:
 		assert.Equal(t, "upstream", w.Body.String())
 	})
 }
+
+func TestRouterRefusesBadAllowHosts(t *testing.T) {
+	t.Run("config passed in", func(t *testing.T) {
+		cfg := config.NewDefaultAppConfig(t.TempDir())
+		cfg.Upstream.AllowHosts = []string{"https://x.com"}
+		assert.Panics(t, func() { NewRouter(WithConfigOption(cfg)) })
+	})
+
+	t.Run("app.yml", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		dataDir := tmpDir + "/resources/data"
+		_ = os.MkdirAll(dataDir, 0755)
+		_ = os.WriteFile(dataDir+"/app.yml", []byte("upstream:\n  allowHosts: [\"*\"]\n"), 0644)
+		assert.PanicsWithError(t, dataDir+"/app.yml: invalid upstream.allowHosts entry \"*\": * is only allowed as a leading *. label", func() { loadAppConfig(tmpDir) })
+	})
+
+	t.Run("valid list registers a service", func(t *testing.T) {
+		cfg := config.NewDefaultAppConfig(t.TempDir())
+		cfg.Upstream.AllowHosts = []string{"api.example.com", "*.example.org"}
+		router := NewRouter(WithConfigOption(cfg))
+		registerTestService(router, &mockService{name: "svc", config: &config.ServiceConfig{Name: "svc"}})
+		assert.Len(t, router.GetServices(), 1)
+	})
+
+	t.Run("a mutated config panics at registration", func(t *testing.T) {
+		router := newTestRouter(t)
+		router.Config().Upstream.AllowHosts = []string{"bad entry"}
+		assert.Panics(t, func() {
+			registerTestService(router, &mockService{name: "svc", config: &config.ServiceConfig{Name: "svc"}})
+		})
+	})
+}

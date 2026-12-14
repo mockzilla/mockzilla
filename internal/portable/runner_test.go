@@ -574,3 +574,27 @@ func TestBuildSetupBindsListenerBeforeServing(t *testing.T) {
 	t.Cleanup(func() { _ = resp.Body.Close() })
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 }
+
+func TestBuildSetupRefusesBadAllowHosts(t *testing.T) {
+	spec := "openapi: 3.0.0\ninfo:\n  title: t\n  version: \"1\"\npaths: {}\n"
+
+	t.Run("app.yml", func(t *testing.T) {
+		dir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "openapi.yml"), []byte(spec), 0o644))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "app.yml"), []byte("upstream:\n  allowHosts: [\"http://x.com\"]\n"), 0o644))
+
+		_, err := BuildSetup([]string{dir, "--port", "0"})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), `invalid upstream.allowHosts entry "http://x.com"`)
+	})
+
+	t.Run("env var", func(t *testing.T) {
+		dir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "openapi.yml"), []byte(spec), 0o644))
+		t.Setenv("APP_UPSTREAM_ALLOW_HOSTS", "ok.com,a.*.com")
+
+		_, err := BuildSetup([]string{dir, "--port", "0"})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), `"a.*.com"`)
+	})
+}

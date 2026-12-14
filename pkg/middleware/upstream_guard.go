@@ -11,6 +11,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/mockzilla/mockzilla/v2/pkg/config"
 )
 
 var errUpstreamAddressNotAllowed = errors.New("upstream address not allowed")
@@ -49,25 +51,56 @@ var (
 	v4CompatiblePrefix = netip.MustParsePrefix("::/96")
 )
 
-var (
-	upstreamTransport             = newUpstreamTransport(false, http.ProxyFromEnvironment)
-	upstreamTransportAllowPrivate = newUpstreamTransport(true, http.ProxyFromEnvironment)
-)
+var errUpstreamHostNotAllowed = errors.New("upstream host not allowed")
 
-func upstreamTransportFor(allowPrivate bool) *http.Transport {
-	if allowPrivate {
-		return upstreamTransportAllowPrivate
+// UpstreamPolicy is the server operator's rules for upstream calls.
+type UpstreamPolicy struct {
+	AllowPrivate bool
+	AllowHosts   []string
+}
+
+var defaultUpstreamTransport = newUpstreamTransport(false, nil, http.ProxyFromEnvironment)
+
+var upstreamTransports sync.Map
+
+// upstreamTransportFor returns the shared transport for a policy, building it on first use.
+func upstreamTransportFor(p UpstreamPolicy) (http.RoundTripper, error) {
+	hosts, err := config.ParseAllowHosts(p.AllowHosts)
+	if err != nil {
+		return nil, err
 	}
-	return upstreamTransport
+	key := fmt.Sprintf("%t|%s", p.AllowPrivate, hosts.Key())
+	if rt, ok := upstreamTransports.Load(key); ok {
+		return rt.(http.RoundTripper), nil
+	}
+	rt, _ := upstreamTransports.LoadOrStore(key, newUpstreamTransport(p.AllowPrivate, hosts, http.ProxyFromEnvironment))
+	return rt.(http.RoundTripper), nil
 }
 
 type upstreamGuard struct {
 	allowPrivate bool
+	hosts        *config.HostMatcher
 	proxies      sync.Map
 }
 
-func newUpstreamTransport(allowPrivate bool, proxyFunc func(*http.Request) (*url.URL, error)) *http.Transport {
-	g := &upstreamGuard{allowPrivate: allowPrivate}
+// hostGate refuses every request, redirect hops included, whose host is not listed.
+type hostGate struct {
+	next  http.RoundTripper
+	hosts *config.HostMatcher
+}
+
+func (h *hostGate) RoundTrip(req *http.Request) (*http.Response, error) {
+	if !h.hosts.MatchURL(req.URL) {
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
+		return nil, fmt.Errorf("%w: %s (not in upstream.allowHosts)", errUpstreamHostNotAllowed, req.URL.Hostname())
+	}
+	return h.next.RoundTrip(req)
+}
+
+func newUpstreamTransport(allowPrivate bool, hosts *config.HostMatcher, proxyFunc func(*http.Request) (*url.URL, error)) http.RoundTripper {
+	g := &upstreamGuard{allowPrivate: allowPrivate, hosts: hosts}
 	newDialer := func(allowPrivate bool) *net.Dialer {
 		return &net.Dialer{
 			Timeout:   30 * time.Second,
@@ -76,6 +109,7 @@ func newUpstreamTransport(allowPrivate bool, proxyFunc func(*http.Request) (*url
 		}
 	}
 	strict, toProxy := newDialer(allowPrivate), newDialer(true)
+	listed := toProxy
 
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.Proxy = g.guardProxy(proxyFunc)
@@ -83,9 +117,15 @@ func newUpstreamTransport(allowPrivate bool, proxyFunc func(*http.Request) (*url
 		if _, ok := g.proxies.Load(addr); ok {
 			return toProxy.DialContext(ctx, network, addr)
 		}
+		if g.hosts.MatchAddr(addr) {
+			return listed.DialContext(ctx, network, addr)
+		}
 		return strict.DialContext(ctx, network, addr)
 	}
-	return t
+	if hosts == nil {
+		return t
+	}
+	return &hostGate{next: t, hosts: hosts}
 }
 
 // guardProxy checks the request's target before it goes to the proxy, since the dial check then sees only the proxy.
@@ -104,9 +144,10 @@ func (g *upstreamGuard) guardProxy(next func(*http.Request) (*url.URL, error)) f
 }
 
 func (g *upstreamGuard) checkTarget(req *http.Request) error {
+	allowPrivate := g.allowPrivate || g.hosts.MatchURL(req.URL)
 	host := req.URL.Hostname()
 	if ip, err := netip.ParseAddr(host); err == nil {
-		return refuseBlocked(ip, g.allowPrivate)
+		return refuseBlocked(ip, allowPrivate)
 	}
 	addrs, err := net.DefaultResolver.LookupNetIP(req.Context(), "ip", host)
 	if err != nil {
@@ -114,7 +155,7 @@ func (g *upstreamGuard) checkTarget(req *http.Request) error {
 		return nil
 	}
 	for _, ip := range addrs {
-		if err := refuseBlocked(ip, g.allowPrivate); err != nil {
+		if err := refuseBlocked(ip, allowPrivate); err != nil {
 			return err
 		}
 	}
