@@ -81,19 +81,53 @@ func TestParseAllowHostsEmpty(t *testing.T) {
 }
 
 func TestParseAllowHostsInvalid(t *testing.T) {
-	for _, entry := range []string{
-		"", "  ", "*", "*.", "a.*.com", "foo*.com", "*foo.com", "**.com", "*.*.com",
-		"https://api.example.com", "api.example.com/v1", "api.example.com?x=1", "user@host",
-		"api:", "api:0", "api:65536", "api:abc", "api:-1", "[::1]:", "[::1", "[::1]x", "[::1]:99999",
-		"[10.0.0.1]:80", "a..b", ".example.com", "bad host", "ex_ample!.com", "*.10.0.0.1",
-		"fe80::1%eth0",
-	} {
-		t.Run(entry, func(t *testing.T) {
-			m, err := ParseAllowHosts([]string{"ok.example.com", entry})
+	tests := []struct {
+		entry  string
+		reason error
+	}{
+		{"", errEmptyEntry},
+		{"  ", errEmptyEntry},
+		{"*", errWildcardPlacement},
+		{"*.", errWildcardPlacement},
+		{"a.*.com", errWildcardPlacement},
+		{"foo*.com", errWildcardPlacement},
+		{"*foo.com", errWildcardPlacement},
+		{"**.com", errWildcardPlacement},
+		{"*.*.com", errWildcardPlacement},
+		{"https://api.example.com", errNotBareHost},
+		{"api.example.com/v1", errNotBareHost},
+		{"api.example.com?x=1", errNotBareHost},
+		{"user@host", errNotBareHost},
+		{"bad host", errNotBareHost},
+		{"api:", errEmptyPort},
+		{"[::1]:", errEmptyPort},
+		{"api:0", errBadPort},
+		{"api:65536", errBadPort},
+		{"api:abc", errBadPort},
+		{"api:-1", errBadPort},
+		{"[::1]:99999", errBadPort},
+		{"[::1", errMissingBracket},
+		{"[::1]x", errTextAfterBracket},
+		{"[10.0.0.1]:80", errNotIPv6InBrackets},
+		{"a:b:c", errIPv6NeedsBrackets},
+		{":8080", errEmptyHost},
+		{"a..b", errEmptyLabel},
+		{".example.com", errEmptyLabel},
+		{"ex_ample!.com", errBadHostNameCharacter},
+		{"*.10.0.0.1", errWildcardIP},
+		{"fe80::1%eth0", errIPv6Zone},
+	}
+	for _, tt := range tests {
+		t.Run(tt.entry, func(t *testing.T) {
+			m, err := ParseAllowHosts([]string{"ok.example.com", tt.entry})
 			assert.Nil(t, m)
-			require.Error(t, err)
 			assert.ErrorIs(t, err, ErrInvalidAllowHosts)
-			assert.Contains(t, err.Error(), `"`+entry+`"`)
+			assert.ErrorIs(t, err, tt.reason)
 		})
 	}
+}
+
+func TestParseAllowHostsMessageNamesTheEntry(t *testing.T) {
+	_, err := ParseAllowHosts([]string{"https://x.com"})
+	assert.EqualError(t, err, `invalid upstream.allowHosts entry "https://x.com": use a bare host or host:port, not a URL or path`)
 }

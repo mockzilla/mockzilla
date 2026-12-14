@@ -1,7 +1,6 @@
 package config
 
 import (
-	"errors"
 	"fmt"
 	"net"
 	"net/netip"
@@ -9,9 +8,6 @@ import (
 	"strconv"
 	"strings"
 )
-
-// ErrInvalidAllowHosts marks a bad upstream.allowHosts entry.
-var ErrInvalidAllowHosts = errors.New("invalid upstream.allowHosts entry")
 
 type hostPattern struct {
 	raw      string
@@ -35,7 +31,7 @@ func ParseAllowHosts(entries []string) (*HostMatcher, error) {
 	for _, e := range entries {
 		p, err := parseHostPattern(e)
 		if err != nil {
-			return nil, fmt.Errorf("%w %q: %s", ErrInvalidAllowHosts, e, err)
+			return nil, fmt.Errorf("%w %q: %w", ErrInvalidAllowHosts, e, err)
 		}
 		m.patterns = append(m.patterns, p)
 	}
@@ -45,10 +41,10 @@ func ParseAllowHosts(entries []string) (*HostMatcher, error) {
 func parseHostPattern(entry string) (hostPattern, error) {
 	s := strings.TrimSpace(entry)
 	if s == "" {
-		return hostPattern{}, errors.New("empty entry")
+		return hostPattern{}, errEmptyEntry
 	}
 	if strings.ContainsAny(s, "/?#@\\ \t") {
-		return hostPattern{}, errors.New("use a bare host or host:port, not a URL or path")
+		return hostPattern{}, errNotBareHost
 	}
 
 	host, portStr := s, ""
@@ -56,30 +52,30 @@ func parseHostPattern(entry string) (hostPattern, error) {
 	case strings.HasPrefix(s, "["):
 		end := strings.Index(s, "]")
 		if end < 0 {
-			return hostPattern{}, errors.New("missing ] in IPv6 address")
+			return hostPattern{}, errMissingBracket
 		}
 		host, portStr = s[1:end], s[end+1:]
 		if portStr != "" {
 			if !strings.HasPrefix(portStr, ":") {
-				return hostPattern{}, errors.New("unexpected text after ]")
+				return hostPattern{}, errTextAfterBracket
 			}
 			portStr = portStr[1:]
 			if portStr == "" {
-				return hostPattern{}, errors.New("empty port")
+				return hostPattern{}, errEmptyPort
 			}
 		}
 		if ip, err := netip.ParseAddr(host); err != nil || !ip.Is6() {
-			return hostPattern{}, errors.New("not an IPv6 address inside []")
+			return hostPattern{}, errNotIPv6InBrackets
 		}
 	case strings.Count(s, ":") == 1:
 		i := strings.Index(s, ":")
 		host, portStr = s[:i], s[i+1:]
 		if portStr == "" {
-			return hostPattern{}, errors.New("empty port")
+			return hostPattern{}, errEmptyPort
 		}
 	case strings.Count(s, ":") > 1:
 		if _, err := netip.ParseAddr(s); err != nil {
-			return hostPattern{}, errors.New("IPv6 address with a port needs brackets, like [::1]:8080")
+			return hostPattern{}, errIPv6NeedsBrackets
 		}
 	}
 
@@ -87,14 +83,14 @@ func parseHostPattern(entry string) (hostPattern, error) {
 	if portStr != "" {
 		n, err := strconv.Atoi(portStr)
 		if err != nil || n < 1 || n > 65535 {
-			return hostPattern{}, fmt.Errorf("bad port %q", portStr)
+			return hostPattern{}, fmt.Errorf("%w %q", errBadPort, portStr)
 		}
 		p.port = n
 	}
 
 	if ip, err := netip.ParseAddr(host); err == nil {
 		if ip.Zone() != "" {
-			return hostPattern{}, errors.New("IPv6 zones are not supported")
+			return hostPattern{}, errIPv6Zone
 		}
 		p.ip = ip
 		return p, nil
@@ -103,7 +99,7 @@ func parseHostPattern(entry string) (hostPattern, error) {
 	host = strings.ToLower(strings.TrimSuffix(host, "."))
 	if rest, ok := strings.CutPrefix(host, "*."); ok {
 		if _, err := netip.ParseAddr(rest); err == nil {
-			return hostPattern{}, errors.New("* cannot prefix an IP address")
+			return hostPattern{}, errWildcardIP
 		}
 		p.wildcard = true
 		host = rest
@@ -117,19 +113,19 @@ func parseHostPattern(entry string) (hostPattern, error) {
 
 func checkHostName(h string) error {
 	if h == "" {
-		return errors.New("empty host")
+		return errEmptyHost
 	}
 	if strings.Contains(h, "*") {
-		return errors.New("* is only allowed as a leading *. label")
+		return errWildcardPlacement
 	}
 	for _, label := range strings.Split(h, ".") {
 		if label == "" {
-			return errors.New("empty label in host name")
+			return errEmptyLabel
 		}
 		for _, c := range label {
 			ok := c == '-' || c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z'
 			if !ok {
-				return fmt.Errorf("character %q is not allowed in a host name", c)
+				return fmt.Errorf("%w: %q", errBadHostNameCharacter, c)
 			}
 		}
 	}

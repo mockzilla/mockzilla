@@ -432,12 +432,13 @@ func TestAppUpstreamAllowHosts(t *testing.T) {
 	t.Run("bad file entry fails loading", func(t *testing.T) {
 		_, err := NewAppConfigFromBytes([]byte("upstream:\n  allowHosts: [\"https://x.com\"]\n"), "/base")
 		assert2.ErrorIs(t, err, ErrInvalidAllowHosts)
-		assert2.Contains(t, err.Error(), `"https://x.com"`)
+		assert2.ErrorIs(t, err, errNotBareHost)
 	})
 
 	t.Run("bad env entry fails loading", func(t *testing.T) {
 		t.Setenv("APP_UPSTREAM_ALLOW_HOSTS", "a.com,*")
 		_, err := NewAppConfigFromBytes(file, "/base")
 		assert2.ErrorIs(t, err, ErrInvalidAllowHosts)
+		assert2.ErrorIs(t, err, errWildcardPlacement)
 	})
 }

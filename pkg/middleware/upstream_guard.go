@@ -2,7 +2,6 @@ package middleware
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -14,8 +13,6 @@ import (
 
 	"github.com/mockzilla/mockzilla/v2/pkg/config"
 )
-
-var errUpstreamAddressNotAllowed = errors.New("upstream address not allowed")
 
 var (
 	alwaysBlockedPrefixes = []netip.Prefix{
@@ -50,8 +47,6 @@ var (
 
 	v4CompatiblePrefix = netip.MustParsePrefix("::/96")
 )
-
-var errUpstreamHostNotAllowed = errors.New("upstream host not allowed")
 
 // UpstreamPolicy is the server operator's rules for upstream calls.
 type UpstreamPolicy struct {

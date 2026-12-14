@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/mockzilla/mockzilla/v2/pkg/api"
+	"github.com/mockzilla/mockzilla/v2/pkg/config"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -584,8 +585,7 @@ func TestBuildSetupRefusesBadAllowHosts(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "app.yml"), []byte("upstream:\n  allowHosts: [\"http://x.com\"]\n"), 0o644))
 
 		_, err := BuildSetup([]string{dir, "--port", "0"})
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), `invalid upstream.allowHosts entry "http://x.com"`)
+		assert.ErrorIs(t, err, config.ErrInvalidAllowHosts)
 	})
 
 	t.Run("env var", func(t *testing.T) {
@@ -594,7 +594,6 @@ func TestBuildSetupRefusesBadAllowHosts(t *testing.T) {
 		t.Setenv("APP_UPSTREAM_ALLOW_HOSTS", "ok.com,a.*.com")
 
 		_, err := BuildSetup([]string{dir, "--port", "0"})
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), `"a.*.com"`)
+		assert.ErrorIs(t, err, config.ErrInvalidAllowHosts)
 	})
 }
