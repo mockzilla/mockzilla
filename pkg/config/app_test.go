@@ -412,11 +412,11 @@ func TestAppUpstreamAllowHosts(t *testing.T) {
 		env  string
 		want []string
 	}{
-		{"file only", file, "", []string{"api.stripe.com", "*.example.com"}},
-		{"env only", []byte("title: x\n"), "a.com,b.com:8080", []string{"a.com", "b.com:8080"}},
-		{"env replaces the file list", file, "only.com", []string{"only.com"}},
-		{"spaces around commas", []byte("title: x\n"), " a.com , b.com ", []string{"a.com", "b.com"}},
-		{"neither", []byte("title: x\n"), "", nil},
+		{"File list is used when the env is unset", file, "", []string{"api.stripe.com", "*.example.com"}},
+		{"Env list is used when the file has none", []byte("title: x\n"), "a.com,b.com:8080", []string{"a.com", "b.com:8080"}},
+		{"Env list replaces the file list", file, "only.com", []string{"only.com"}},
+		{"Spaces around env commas are trimmed", []byte("title: x\n"), " a.com , b.com ", []string{"a.com", "b.com"}},
+		{"No list in either source leaves it empty", []byte("title: x\n"), "", nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -429,13 +429,13 @@ func TestAppUpstreamAllowHosts(t *testing.T) {
 		})
 	}
 
-	t.Run("bad file entry fails loading", func(t *testing.T) {
+	t.Run("Bad file entry fails loading", func(t *testing.T) {
 		_, err := NewAppConfigFromBytes([]byte("upstream:\n  allowHosts: [\"https://x.com\"]\n"), "/base")
 		assert2.ErrorIs(t, err, ErrInvalidAllowHosts)
 		assert2.ErrorIs(t, err, errNotBareHost)
 	})
 
-	t.Run("bad env entry fails loading", func(t *testing.T) {
+	t.Run("Bad env entry fails loading", func(t *testing.T) {
 		t.Setenv("APP_UPSTREAM_ALLOW_HOSTS", "a.com,*")
 		_, err := NewAppConfigFromBytes(file, "/base")
 		assert2.ErrorIs(t, err, ErrInvalidAllowHosts)

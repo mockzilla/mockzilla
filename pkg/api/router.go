@@ -94,16 +94,6 @@ func NewRouter(options ...RouterOption) *Router {
 	return res
 }
 
-func (r *Router) upstreamPolicy() middleware.UpstreamPolicy {
-	if r.config.Upstream == nil {
-		return middleware.UpstreamPolicy{}
-	}
-	return middleware.UpstreamPolicy{
-		AllowPrivate: r.config.Upstream.AllowPrivate,
-		AllowHosts:   r.config.Upstream.AllowHosts,
-	}
-}
-
 // RegisterService registers a service with the router.
 // The service config must have a Name field set.
 // The service mounts at cfg.Mount when set (allowing multi-segment
@@ -233,7 +223,7 @@ func (r *Router) register(
 	serviceDB := r.storage.NewDB(cfg.Name, cfg.History.Duration)
 	handler := handlerFactory(serviceDB)
 	mwParams := middleware.NewParams(cfg, serviceDB)
-	if err := mwParams.SetUpstreamPolicy(r.upstreamPolicy()); err != nil {
+	if err := mwParams.SetUpstreamConfig(r.config.Upstream); err != nil {
 		panic(err)
 	}
 

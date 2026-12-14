@@ -579,7 +579,7 @@ func TestBuildSetupBindsListenerBeforeServing(t *testing.T) {
 func TestBuildSetupRefusesBadAllowHosts(t *testing.T) {
 	spec := "openapi: 3.0.0\ninfo:\n  title: t\n  version: \"1\"\npaths: {}\n"
 
-	t.Run("app.yml", func(t *testing.T) {
+	t.Run("Bad entry in app.yml stops startup", func(t *testing.T) {
 		dir := t.TempDir()
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "openapi.yml"), []byte(spec), 0o644))
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "app.yml"), []byte("upstream:\n  allowHosts: [\"http://x.com\"]\n"), 0o644))
@@ -588,7 +588,7 @@ func TestBuildSetupRefusesBadAllowHosts(t *testing.T) {
 		assert.ErrorIs(t, err, config.ErrInvalidAllowHosts)
 	})
 
-	t.Run("env var", func(t *testing.T) {
+	t.Run("Bad entry in the env var stops startup", func(t *testing.T) {
 		dir := t.TempDir()
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "openapi.yml"), []byte(spec), 0o644))
 		t.Setenv("APP_UPSTREAM_ALLOW_HOSTS", "ok.com,a.*.com")

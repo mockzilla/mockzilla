@@ -10,11 +10,11 @@ import (
 )
 
 type hostPattern struct {
-	raw      string
-	name     string
-	wildcard bool
-	ip       netip.Addr
-	port     int
+	raw        string
+	name       string
+	isWildcard bool
+	ip         netip.Addr
+	port       int
 }
 
 // HostMatcher matches upstream hosts against the upstream.allowHosts patterns.
@@ -36,6 +36,71 @@ func ParseAllowHosts(entries []string) (*HostMatcher, error) {
 		m.patterns = append(m.patterns, p)
 	}
 	return m, nil
+}
+
+// MatchURL reports whether the URL's host and port match a pattern.
+func (m *HostMatcher) MatchURL(u *url.URL) bool {
+	port := u.Port()
+	if port == "" {
+		switch strings.ToLower(u.Scheme) {
+		case "http":
+			port = "80"
+		case "https":
+			port = "443"
+		}
+	}
+	return m.match(u.Hostname(), port)
+}
+
+// MatchAddr reports whether a host:port dial address matches a pattern.
+func (m *HostMatcher) MatchAddr(addr string) bool {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	return m.match(host, port)
+}
+
+// Key is a canonical form of the patterns, usable as a cache key.
+func (m *HostMatcher) Key() string {
+	if m == nil {
+		return ""
+	}
+	parts := make([]string, len(m.patterns))
+	for i, p := range m.patterns {
+		parts[i] = p.raw
+	}
+	return strings.ToLower(strings.Join(parts, ","))
+}
+
+// match reports whether host and port match a pattern. An empty port matches only patterns without one.
+func (m *HostMatcher) match(host, port string) bool {
+	if m == nil {
+		return false
+	}
+	n, _ := strconv.Atoi(port)
+	ip, ipErr := netip.ParseAddr(host)
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	for _, p := range m.patterns {
+		if p.port != 0 && p.port != n {
+			continue
+		}
+		switch {
+		case p.ip.IsValid():
+			if ipErr == nil && p.ip == ip {
+				return true
+			}
+		case ipErr != nil && p.isWildcard:
+			if strings.HasSuffix(host, "."+p.name) {
+				return true
+			}
+		case ipErr != nil:
+			if host == p.name {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func parseHostPattern(entry string) (hostPattern, error) {
@@ -101,7 +166,7 @@ func parseHostPattern(entry string) (hostPattern, error) {
 		if _, err := netip.ParseAddr(rest); err == nil {
 			return hostPattern{}, errWildcardIP
 		}
-		p.wildcard = true
+		p.isWildcard = true
 		host = rest
 	}
 	if err := checkHostName(host); err != nil {
@@ -130,69 +195,4 @@ func checkHostName(h string) error {
 		}
 	}
 	return nil
-}
-
-// MatchURL reports whether the URL's host and port match a pattern.
-func (m *HostMatcher) MatchURL(u *url.URL) bool {
-	port := u.Port()
-	if port == "" {
-		switch strings.ToLower(u.Scheme) {
-		case "http":
-			port = "80"
-		case "https":
-			port = "443"
-		}
-	}
-	return m.Match(u.Hostname(), port)
-}
-
-// MatchAddr reports whether a host:port dial address matches a pattern.
-func (m *HostMatcher) MatchAddr(addr string) bool {
-	host, port, err := net.SplitHostPort(addr)
-	if err != nil {
-		return false
-	}
-	return m.Match(host, port)
-}
-
-// Match reports whether host and port match a pattern. An empty port matches only patterns without one.
-func (m *HostMatcher) Match(host, port string) bool {
-	if m == nil {
-		return false
-	}
-	n, _ := strconv.Atoi(port)
-	ip, ipErr := netip.ParseAddr(host)
-	host = strings.ToLower(strings.TrimSuffix(host, "."))
-	for _, p := range m.patterns {
-		if p.port != 0 && p.port != n {
-			continue
-		}
-		switch {
-		case p.ip.IsValid():
-			if ipErr == nil && p.ip == ip {
-				return true
-			}
-		case ipErr != nil && p.wildcard:
-			if strings.HasSuffix(host, "."+p.name) {
-				return true
-			}
-		case ipErr != nil:
-			if host == p.name {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// Key is a canonical form of the patterns, usable as a cache key.
-func (m *HostMatcher) Key() string {
-	if m == nil {
-		return ""
-	}
-	parts := make([]string, len(m.patterns))
-	for i, p := range m.patterns {
-		parts[i] = p.raw
-	}
-	return strings.ToLower(strings.Join(parts, ","))
 }

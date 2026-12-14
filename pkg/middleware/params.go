@@ -79,10 +79,9 @@ func (p *Params) GetServiceConfig(req *http.Request) *config.ServiceConfig {
 	return p.serviceConfig
 }
 
-// SetUpstreamPolicy sets the rules for upstream calls: which hosts are allowed
-// and whether private addresses may be dialed. A bad allowHosts entry is an error.
-func (p *Params) SetUpstreamPolicy(policy UpstreamPolicy) error {
-	rt, err := upstreamTransportFor(policy)
+// SetUpstreamConfig applies the app's upstream rules to upstream calls. A bad allowHosts entry is an error.
+func (p *Params) SetUpstreamConfig(cfg *config.AppUpstreamConfig) error {
+	rt, err := upstreamTransportFor(cfg)
 	if err != nil {
 		return err
 	}

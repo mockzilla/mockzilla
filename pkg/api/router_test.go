@@ -1372,13 +1372,13 @@ upstream:
 }
 
 func TestRouterRefusesBadAllowHosts(t *testing.T) {
-	t.Run("config passed in", func(t *testing.T) {
+	t.Run("Bad entry in a passed config panics", func(t *testing.T) {
 		cfg := config.NewDefaultAppConfig(t.TempDir())
 		cfg.Upstream.AllowHosts = []string{"https://x.com"}
 		assert.ErrorIs(t, panicError(func() { NewRouter(WithConfigOption(cfg)) }), config.ErrInvalidAllowHosts)
 	})
 
-	t.Run("app.yml", func(t *testing.T) {
+	t.Run("Bad entry in app.yml panics", func(t *testing.T) {
 		tmpDir := t.TempDir()
 		dataDir := tmpDir + "/resources/data"
 		_ = os.MkdirAll(dataDir, 0755)
@@ -1386,7 +1386,7 @@ func TestRouterRefusesBadAllowHosts(t *testing.T) {
 		assert.ErrorIs(t, panicError(func() { loadAppConfig(tmpDir) }), config.ErrInvalidAllowHosts)
 	})
 
-	t.Run("valid list registers a service", func(t *testing.T) {
+	t.Run("Valid list registers a service", func(t *testing.T) {
 		cfg := config.NewDefaultAppConfig(t.TempDir())
 		cfg.Upstream.AllowHosts = []string{"api.example.com", "*.example.org"}
 		router := NewRouter(WithConfigOption(cfg))
@@ -1394,7 +1394,7 @@ func TestRouterRefusesBadAllowHosts(t *testing.T) {
 		assert.Len(t, router.GetServices(), 1)
 	})
 
-	t.Run("a mutated config panics at registration", func(t *testing.T) {
+	t.Run("Config changed after start panics at registration", func(t *testing.T) {
 		router := newTestRouter(t)
 		router.Config().Upstream.AllowHosts = []string{"bad entry"}
 		err := panicError(func() {
