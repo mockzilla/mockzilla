@@ -130,11 +130,16 @@ storage:
 ```yaml
 upstream:
   allowPrivate: false
+  allowHosts:
+    - api.stripe.com
+    - "*.example.com"
+    - "api:8080"
 ```
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `upstream.allowPrivate` | bool | `false` | Allow upstream requests to loopback, private, shared (`100.64.0.0/10`), unspecified, multicast and broadcast addresses. Cloud metadata addresses are refused either way. See [Upstream address restrictions](../how-it-works.md#upstream-address-restrictions) |
+| `upstream.allowHosts` | list of strings | empty | When not empty, upstream requests are sent only to hosts that match an entry. Empty means no host restriction. A listed host may be on a private address even when `allowPrivate` is off. See [Host patterns](#host-patterns) |
 
 This is an app setting, not a service setting. Service configs are written by whoever writes the mocks. This is the server operator's policy.
 
@@ -153,6 +158,30 @@ Leave it off (the default) when people you do not trust can call the server, for
 
 Cloud metadata addresses are refused either way, so turning it on never exposes instance credentials.
 
+When only a few private hosts are needed, list them in `allowHosts` instead and keep `allowPrivate` off. For example `allowHosts: ["api:8080"]` for a docker-compose container, or `"payments.staging.svc"` for a Kubernetes service. Nothing else is then reachable, private or public.
+
+### Host patterns
+
+Each entry in `upstream.allowHosts` is a host, optionally with a port. No regular expressions, no CIDR ranges.
+
+| Entry | Matches |
+|-------|---------|
+| `api.stripe.com` | that host, on any port |
+| `api:8080` | that host, on port 8080 only |
+| `*.example.com` | any subdomain at any depth (`a.example.com`, `a.b.example.com`), not `example.com` itself |
+| `*.example.com:8443` | the same, on port 8443 only |
+| `10.0.0.5`, `10.0.0.5:8080` | that IPv4 address |
+| `[::1]:8080`, `::1` | that IPv6 address (brackets are needed with a port) |
+
+- A URL without a port uses its scheme's default: 80 for `http`, 443 for `https`. So `api.stripe.com:443` matches `https://api.stripe.com`.
+- Matching is case-insensitive and ignores a trailing dot.
+- An IP entry matches only a URL that uses that literal address. It does not match a name that resolves to it.
+- `*` is allowed only as a leading `*.`.
+
+An entry that is empty, `*` alone, has a `*` anywhere else, includes a scheme or a path, or has a bad port stops startup with an error that names the entry.
+
+With `APP_UPSTREAM_ALLOW_HOSTS` set to a comma-separated list (spaces around commas are ignored), the variable replaces the list from the file.
+
 ### Upgrading to 2.12.0
 
 - Upstreams on a private address (localhost, a docker-compose container, a Kubernetes service, an internal network) are now refused by default. Set `upstream.allowPrivate: true` in `app.yml`, or `APP_UPSTREAM_ALLOW_PRIVATE=true`, to keep them working.
@@ -166,6 +195,7 @@ Environment variables override file values:
 |----------|-----------|
 | `APP_BASE_URL` | `baseURL` |
 | `APP_INTERNAL_URL` | `internalURL` |
+| `APP_UPSTREAM_ALLOW_HOSTS` | `upstream.allowHosts` (comma-separated, replaces the file's list) |
 | `APP_UPSTREAM_ALLOW_PRIVATE` | `upstream.allowPrivate` |
 | `ROUTER_HISTORY_DURATION` | `history.duration` |
 | `ROUTER_REPLAY_DURATION` | `replay.duration` |

@@ -81,7 +81,14 @@ type AppReplayConfig struct {
 // AppUpstreamConfig is the server operator's policy for upstream calls. It is
 // app-level on purpose: service configs are written by whoever writes the mocks.
 type AppUpstreamConfig struct {
-	AllowPrivate bool `yaml:"allowPrivate" env:"APP_UPSTREAM_ALLOW_PRIVATE"`
+	AllowPrivate bool     `yaml:"allowPrivate" env:"APP_UPSTREAM_ALLOW_PRIVATE"`
+	AllowHosts   []string `yaml:"allowHosts" env:"APP_UPSTREAM_ALLOW_HOSTS" envSeparator:","`
+}
+
+// Validate reports a bad allowHosts entry.
+func (c *AppUpstreamConfig) Validate() error {
+	_, err := ParseAllowHosts(c.AllowHosts)
+	return err
 }
 
 // BasicAuthConfig gates the API Explorer UI with HTTP Basic Auth. It is active
@@ -149,6 +156,12 @@ func NewAppConfigFromBytes(bts []byte, baseDir string) (*AppConfig, error) {
 
 	if err := env.Parse(cfg); err != nil {
 		return nil, fmt.Errorf("applying env overrides: %w", err)
+	}
+	for i, h := range cfg.Upstream.AllowHosts {
+		cfg.Upstream.AllowHosts[i] = strings.TrimSpace(h)
+	}
+	if err := cfg.Upstream.Validate(); err != nil {
+		return nil, err
 	}
 
 	// When explicitly disabled (via YAML or env), clear the URL so downstream

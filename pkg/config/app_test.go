@@ -6,6 +6,7 @@ import (
 
 	"github.com/caarlos0/env/v11"
 	assert2 "github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestNewDefaultAppConfig(t *testing.T) {
@@ -400,5 +401,44 @@ invalid: [yaml
 		assert.NoError(err)
 		assert.Equal("/my/base", cfg.Paths.Base)
 		assert.Equal("/my/base/resources/data", cfg.Paths.Data)
+	})
+}
+
+func TestAppUpstreamAllowHosts(t *testing.T) {
+	file := []byte("upstream:\n  allowHosts:\n    - api.stripe.com\n    - \"*.example.com\"\n")
+	tests := []struct {
+		name string
+		yml  []byte
+		env  string
+		want []string
+	}{
+		{"File list is used when the env is unset", file, "", []string{"api.stripe.com", "*.example.com"}},
+		{"Env list is used when the file has none", []byte("title: x\n"), "a.com,b.com:8080", []string{"a.com", "b.com:8080"}},
+		{"Env list replaces the file list", file, "only.com", []string{"only.com"}},
+		{"Spaces around env commas are trimmed", []byte("title: x\n"), " a.com , b.com ", []string{"a.com", "b.com"}},
+		{"No list in either source leaves it empty", []byte("title: x\n"), "", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.env != "" {
+				t.Setenv("APP_UPSTREAM_ALLOW_HOSTS", tt.env)
+			}
+			cfg, err := NewAppConfigFromBytes(tt.yml, "/base")
+			require.NoError(t, err)
+			assert2.Equal(t, tt.want, cfg.Upstream.AllowHosts)
+		})
+	}
+
+	t.Run("Bad file entry fails loading", func(t *testing.T) {
+		_, err := NewAppConfigFromBytes([]byte("upstream:\n  allowHosts: [\"https://x.com\"]\n"), "/base")
+		assert2.ErrorIs(t, err, ErrInvalidAllowHosts)
+		assert2.ErrorIs(t, err, errNotBareHost)
+	})
+
+	t.Run("Bad env entry fails loading", func(t *testing.T) {
+		t.Setenv("APP_UPSTREAM_ALLOW_HOSTS", "a.com,*")
+		_, err := NewAppConfigFromBytes(file, "/base")
+		assert2.ErrorIs(t, err, ErrInvalidAllowHosts)
+		assert2.ErrorIs(t, err, errWildcardPlacement)
 	})
 }

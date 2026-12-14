@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/mockzilla/mockzilla/v2/pkg/api"
+	"github.com/mockzilla/mockzilla/v2/pkg/config"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -573,4 +574,26 @@ func TestBuildSetupBindsListenerBeforeServing(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = resp.Body.Close() })
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
+}
+
+func TestBuildSetupRefusesBadAllowHosts(t *testing.T) {
+	spec := "openapi: 3.0.0\ninfo:\n  title: t\n  version: \"1\"\npaths: {}\n"
+
+	t.Run("Bad entry in app.yml stops startup", func(t *testing.T) {
+		dir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "openapi.yml"), []byte(spec), 0o644))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "app.yml"), []byte("upstream:\n  allowHosts: [\"http://x.com\"]\n"), 0o644))
+
+		_, err := BuildSetup([]string{dir, "--port", "0"})
+		assert.ErrorIs(t, err, config.ErrInvalidAllowHosts)
+	})
+
+	t.Run("Bad entry in the env var stops startup", func(t *testing.T) {
+		dir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "openapi.yml"), []byte(spec), 0o644))
+		t.Setenv("APP_UPSTREAM_ALLOW_HOSTS", "ok.com,a.*.com")
+
+		_, err := BuildSetup([]string{dir, "--port", "0"})
+		assert.ErrorIs(t, err, config.ErrInvalidAllowHosts)
+	})
 }

@@ -201,6 +201,22 @@ request is checked before the request goes to the proxy, using a local lookup, w
 A name that only the proxy can resolve is not checked. The proxy address itself may be private.
 It comes from the server's environment, so it is trusted.
 
+#### Allowing only some hosts
+
+`upstream.allowHosts` in `app.yml` (or `APP_UPSTREAM_ALLOW_HOSTS`, comma-separated, which replaces the file's list)
+limits upstream requests to the hosts it lists. Empty means no host restriction. The entry syntax is in
+[Host patterns](config/app.md#host-patterns).
+
+When the list is not empty, a request goes out only if its URL host matches an entry. This covers service and
+endpoint upstreams, the `X-Mockzilla-Upstream-Url` header, every redirect hop and requests sent through a proxy.
+A refused request is logged as `upstream host not allowed: <host> (not in upstream.allowHosts)` and falls back to the
+mock handler. Like an address refusal, it never matches `fail-on`.
+
+A host that matches an entry may be on a private or loopback address even when `allowPrivate` is off, so
+`allowHosts: ["api:8080"]` is the narrow alternative to `allowPrivate: true`. This holds for direct connections and for
+proxied targets. Cloud metadata addresses are refused even when listed. A name that matches an entry but resolves to a
+metadata address is refused too.
+
 `X-Mockzilla-*` request headers are never forwarded upstream, even when listed in `X-Mockzilla-Upstream-Headers`.
 
 ## Response Caching
