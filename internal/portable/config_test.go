@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/mockzilla/mockzilla/v2/pkg/config"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -43,6 +44,18 @@ func TestLoadAppConfig(t *testing.T) {
 
 		_, err := loadAppConfig(dir, baseDir)
 		assert.Error(t, err)
+	})
+
+	t.Run("bad env keeps the file", func(t *testing.T) {
+		t.Setenv("ROUTER_HISTORY_ENABLED", "yes")
+		dir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "app.yml"),
+			[]byte("basicAuth:\n  user: admin\n"), 0o644))
+
+		cfg, err := loadAppConfig(dir, baseDir)
+		require.ErrorIs(t, err, config.ErrEnvOverrides)
+		require.NotNil(t, cfg)
+		assert.Equal(t, "admin", cfg.BasicAuth.User)
 	})
 }
 

@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/caarlos0/env/v11"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -35,7 +34,7 @@ type AppConfig struct {
 }
 
 // ClearDisabledURLs empties the history and replay URLs that are switched off,
-// so the route checks only test for "". Call it after env.Parse.
+// so the route checks only test for "". Call it after ApplyEnv.
 func (c *AppConfig) ClearDisabledURLs() {
 	if h := c.History; h != nil && (h.DisableURL || (h.Enabled != nil && !*h.Enabled)) {
 		h.URL = ""
@@ -142,6 +141,7 @@ func NewDefaultAppConfig(baseDir string) *AppConfig {
 
 // NewAppConfigFromBytes creates an AppConfig from YAML bytes, filling missing values with defaults.
 // Environment variables override YAML values when set (via `env` struct tags).
+// A bad environment value returns the usable config with an error wrapping ErrEnvOverrides.
 func NewAppConfigFromBytes(bts []byte, baseDir string) (*AppConfig, error) {
 	cfg := NewDefaultAppConfig(baseDir)
 	if err := yaml.Unmarshal(bts, cfg); err != nil {
@@ -169,9 +169,7 @@ func NewAppConfigFromBytes(bts []byte, baseDir string) (*AppConfig, error) {
 		cfg.Upstream = &AppUpstreamConfig{}
 	}
 
-	if err := env.Parse(cfg); err != nil {
-		return nil, fmt.Errorf("applying env overrides: %w", err)
-	}
+	envErr := ApplyEnv(cfg)
 	for i, h := range cfg.Upstream.AllowHosts {
 		cfg.Upstream.AllowHosts[i] = strings.TrimSpace(h)
 	}
@@ -198,7 +196,7 @@ func NewAppConfigFromBytes(bts []byte, baseDir string) (*AppConfig, error) {
 	// (e.g. BaseURL + ServiceURL) never produces double slashes.
 	cfg.BaseURL = strings.TrimRight(cfg.BaseURL, "/")
 
-	return cfg, nil
+	return cfg, envErr
 }
 
 type EditorConfig struct {
