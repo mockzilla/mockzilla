@@ -142,3 +142,13 @@ func redisAddress(t *testing.T) string {
 
 	return address
 }
+
+func TestOpenRedisRefusesBadEnv(t *testing.T) {
+	mr := miniredis.RunT(t)
+	t.Setenv("REDIS_TLS", "maybe")
+
+	_, err := openRedis(map[string]any{"address": mr.Addr()})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "REDIS_TLS")
+	assert.NotContains(t, err.Error(), "maybe")
+}

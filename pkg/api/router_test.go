@@ -1250,6 +1250,29 @@ history:
 		assert.Equal(t, 10*time.Minute, cfg.History.Duration)
 	})
 
+	t.Run("bad env keeps the file", func(t *testing.T) {
+		t.Setenv("ROUTER_HISTORY_ENABLED", "yes")
+		t.Setenv("ROUTER_REPLAY_DISABLE_URL", "true")
+		tmpDir := t.TempDir()
+		dataDir := tmpDir + "/resources/data"
+		_ = os.MkdirAll(dataDir, 0755)
+		_ = os.WriteFile(dataDir+"/app.yml", []byte("basicAuth:\n  user: admin\ntitle: Kept\n"), 0644)
+
+		cfg := loadAppConfig(tmpDir)
+
+		assert.Equal(t, "admin", cfg.BasicAuth.User)
+		assert.Equal(t, "Kept", cfg.Title)
+		assert.Empty(t, cfg.Replay.URL)
+	})
+
+	t.Run("bad allow hosts env fails when file missing", func(t *testing.T) {
+		t.Setenv("APP_UPSTREAM_ALLOW_HOSTS", "a.com,*")
+
+		err := panicError(func() { loadAppConfig(t.TempDir()) })
+		assert.ErrorIs(t, err, config.ErrInvalidAllowHosts)
+		assert.Contains(t, err.Error(), "APP_UPSTREAM_ALLOW_HOSTS")
+	})
+
 	t.Run("uses defaults when file missing", func(t *testing.T) {
 		tmpDir := t.TempDir()
 

@@ -18,7 +18,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/caarlos0/env/v11"
 	"github.com/joho/godotenv"
 	"github.com/lmittmann/tint"
 	"github.com/mockzilla/mockzilla/v2/pkg/api"
@@ -105,17 +104,17 @@ func BuildSetup(args []string) (*Setup, error) {
 	if errors.Is(err, config.ErrInvalidAllowHosts) {
 		return nil, err
 	}
-	if err != nil {
+	if err != nil && !errors.Is(err, config.ErrInvalidEnv) {
 		slog.Warn("Failed to load app.yml, using defaults", "error", err)
 		appCfg = config.NewDefaultAppConfig(baseDir)
 	}
 
-	// Load .env before env.Parse so a self-host .env (e.g. basic auth) is honored.
+	// Load .env before ApplyEnv so a self-host .env (e.g. basic auth) is honored.
 	_ = godotenv.Load(".env")
 
 	// Env vars override the file/default values via struct tags.
-	if err := env.Parse(appCfg); err != nil {
-		slog.Error("Failed to apply env overrides", "error", err)
+	if err := config.ApplyEnv(appCfg); err != nil {
+		slog.Error("Failed to apply env overrides, keeping the rest", "error", err)
 	}
 	if appCfg.Upstream != nil {
 		if err := appCfg.Upstream.Validate(); err != nil {

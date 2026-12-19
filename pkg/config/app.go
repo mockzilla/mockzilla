@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/caarlos0/env/v11"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -35,7 +34,7 @@ type AppConfig struct {
 }
 
 // ClearDisabledURLs empties the history and replay URLs that are switched off,
-// so the route checks only test for "". Call it after env.Parse.
+// so the route checks only test for "". Call it after ApplyEnv.
 func (c *AppConfig) ClearDisabledURLs() {
 	if h := c.History; h != nil && (h.DisableURL || (h.Enabled != nil && !*h.Enabled)) {
 		h.URL = ""
@@ -142,6 +141,7 @@ func NewDefaultAppConfig(baseDir string) *AppConfig {
 
 // NewAppConfigFromBytes creates an AppConfig from YAML bytes, filling missing values with defaults.
 // Environment variables override YAML values when set (via `env` struct tags).
+// A bad environment value returns the usable config with an error wrapping ErrInvalidEnv.
 func NewAppConfigFromBytes(bts []byte, baseDir string) (*AppConfig, error) {
 	cfg := NewDefaultAppConfig(baseDir)
 	if err := yaml.Unmarshal(bts, cfg); err != nil {
@@ -149,7 +149,7 @@ func NewAppConfigFromBytes(bts []byte, baseDir string) (*AppConfig, error) {
 	}
 	cfg.Paths = NewPaths(baseDir)
 
-	// Ensure nested structs exist so env.Parse can populate them.
+	// Ensure nested structs exist so ApplyEnv can populate them.
 	if cfg.History == nil {
 		cfg.History = NewDefaultAppHistoryConfig()
 	}
@@ -169,12 +169,7 @@ func NewAppConfigFromBytes(bts []byte, baseDir string) (*AppConfig, error) {
 		cfg.Upstream = &AppUpstreamConfig{}
 	}
 
-	if err := env.Parse(cfg); err != nil {
-		return nil, fmt.Errorf("applying env overrides: %w", err)
-	}
-	for i, h := range cfg.Upstream.AllowHosts {
-		cfg.Upstream.AllowHosts[i] = strings.TrimSpace(h)
-	}
+	envErr := ApplyEnv(cfg)
 	if err := cfg.Upstream.Validate(); err != nil {
 		return nil, err
 	}
@@ -198,7 +193,7 @@ func NewAppConfigFromBytes(bts []byte, baseDir string) (*AppConfig, error) {
 	// (e.g. BaseURL + ServiceURL) never produces double slashes.
 	cfg.BaseURL = strings.TrimRight(cfg.BaseURL, "/")
 
-	return cfg, nil
+	return cfg, envErr
 }
 
 type EditorConfig struct {
@@ -277,7 +272,7 @@ type RedisConfig struct {
 	// host:port address. When Host is set via env, Address is built from Host:Port.
 	Address  string `yaml:"address"`
 	Host     string `yaml:"host" env:"REDIS_HOST"`
-	Port     string `yaml:"port" env:"REDIS_PORT" envDefault:"6379"`
+	Port     string `yaml:"port" env:"REDIS_PORT"`
 	Username string `yaml:"username" env:"REDIS_USERNAME"`
 	Password string `yaml:"password" env:"REDIS_PASSWORD"`
 	DB       int    `yaml:"db" env:"REDIS_DB"`
@@ -287,7 +282,11 @@ type RedisConfig struct {
 // GetAddress returns the Redis address. If Host is set, it takes precedence over Address.
 func (r *RedisConfig) GetAddress() string {
 	if r.Host != "" {
-		return r.Host + ":" + r.Port
+		port := r.Port
+		if port == "" {
+			port = "6379"
+		}
+		return r.Host + ":" + port
 	}
 	return r.Address
 }

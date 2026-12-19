@@ -10,7 +10,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/caarlos0/env/v11"
 	"github.com/go-chi/chi/v5"
 	chiMw "github.com/go-chi/chi/v5/middleware"
 	"github.com/mockzilla/mockzilla/v2/internal/contexts"
@@ -383,28 +382,31 @@ func loadAppConfig(baseDir string) *config.AppConfig {
 	data, err := os.ReadFile(appConfigPath)
 	if err != nil {
 		// File doesn't exist or can't be read - use defaults
-		cfg := config.NewDefaultAppConfig(baseDir)
-		if err := env.Parse(cfg); err != nil {
-			slog.Error("Failed to parse env", "error", err)
-		}
-		cfg.ClearDisabledURLs()
-		return cfg
+		return defaultAppConfig(baseDir, "APP_UPSTREAM_ALLOW_HOSTS")
 	}
 
 	cfg, err := config.NewAppConfigFromBytes(data, baseDir)
 	if errors.Is(err, config.ErrInvalidAllowHosts) {
 		panic(fmt.Errorf("%s: %w", appConfigPath, err))
 	}
-	if err != nil {
+	if errors.Is(err, config.ErrInvalidEnv) {
+		slog.Error("Failed to parse env, keeping app config from file", "error", err, "path", appConfigPath)
+	} else if err != nil {
 		slog.Error("Failed to parse app config, using defaults", "error", err, "path", appConfigPath)
-		cfg = config.NewDefaultAppConfig(baseDir)
+		cfg = defaultAppConfig(baseDir, appConfigPath)
 	}
 
-	// Environment variables override file values
-	if err := env.Parse(cfg); err != nil {
+	return cfg
+}
+
+func defaultAppConfig(baseDir, source string) *config.AppConfig {
+	cfg := config.NewDefaultAppConfig(baseDir)
+	if err := config.ApplyEnv(cfg); err != nil {
 		slog.Error("Failed to parse env", "error", err)
 	}
+	if err := cfg.Upstream.Validate(); err != nil {
+		panic(fmt.Errorf("%s: %w", source, err))
+	}
 	cfg.ClearDisabledURLs()
-
 	return cfg
 }

@@ -502,3 +502,47 @@ func TestAppUpstreamAllowHosts(t *testing.T) {
 		assert2.ErrorIs(t, err, errWildcardPlacement)
 	})
 }
+
+func TestNewAppConfigFromBytesBadEnv(t *testing.T) {
+	file := []byte("basicAuth:\n  user: admin\n  passwordHash: h\ntitle: From File\n")
+	tests := []struct {
+		name         string
+		env          map[string]string
+		wantTitle    string
+		wantHistURL  string
+		wantErrNames []string
+	}{
+		{
+			name:         "bad bool keeps file and applies good env",
+			env:          map[string]string{"ROUTER_HISTORY_ENABLED": "yes", "APP_TITLE": "From Env"},
+			wantTitle:    "From Env",
+			wantHistURL:  DefaultHistoryURL,
+			wantErrNames: []string{"ROUTER_HISTORY_ENABLED"},
+		},
+		{
+			name:         "disable url still clears the url",
+			env:          map[string]string{"ROUTER_REPLAY_ENABLED": "yes", "ROUTER_HISTORY_DISABLE_URL": "true"},
+			wantTitle:    "From File",
+			wantHistURL:  "",
+			wantErrNames: []string{"ROUTER_REPLAY_ENABLED"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for k, v := range tt.env {
+				t.Setenv(k, v)
+			}
+			cfg, err := NewAppConfigFromBytes(file, "/base")
+			require.ErrorIs(t, err, ErrInvalidEnv)
+			require.NotNil(t, cfg)
+			for _, n := range tt.wantErrNames {
+				assert2.Contains(t, err.Error(), n)
+			}
+			assert2.NotContains(t, err.Error(), "yes")
+			assert2.Equal(t, "admin", cfg.BasicAuth.User)
+			assert2.Equal(t, "h", cfg.BasicAuth.PasswordHash)
+			assert2.Equal(t, tt.wantTitle, cfg.Title)
+			assert2.Equal(t, tt.wantHistURL, cfg.History.URL)
+		})
+	}
+}

@@ -217,10 +217,20 @@ With `APP_UPSTREAM_ALLOW_HOSTS` set to a comma-separated list (spaces around com
 
 Environment variables override file values. Boolean variables take `true` or `false`.
 
+If a variable has a value that cannot be parsed, the engine logs an error naming the variable, without its value, and ignores it. The rest of `app.yml` and the other variables still apply.
+
+A bad `REDIS_*` value stops Redis storage from opening instead, because skipping it could connect without TLS or to the wrong database. The engine then falls back to memory, or refuses to start when `storage.strict` is set.
+
 | Variable | Overrides |
 |----------|-----------|
+| `APP_TITLE` | `title` |
+| `APP_PORT` | `port` |
 | `APP_BASE_URL` | `baseURL` |
 | `APP_INTERNAL_URL` | `internalURL` |
+| `APP_HOME_URL` | `homeURL` |
+| `APP_SERVICE_URL` | `serviceURL` |
+| `APP_ASSETS_URL` | `assetsURL` |
+| `APP_DISABLE_UI` | `disableUI` |
 | `APP_UPSTREAM_ALLOW_HOSTS` | `upstream.allowHosts` (comma-separated, replaces the file's list) |
 | `APP_UPSTREAM_ALLOW_PRIVATE` | `upstream.allowPrivate` |
 | `ROUTER_HISTORY_ENABLED` | `history.enabled` |
@@ -235,6 +245,12 @@ Environment variables override file values. Boolean variables take `true` or `fa
 | `STORAGE_TYPE` | `storage.type` |
 | `STORAGE_STRICT` | `storage.strict` |
 | `STORAGE_INSTALL` | `storage.install` |
+| `REDIS_HOST` | `storage.redis.host` |
+| `REDIS_PORT` | `storage.redis.port` (default `6379`) |
+| `REDIS_USERNAME` | `storage.redis.username` |
+| `REDIS_PASSWORD` | `storage.redis.password` |
+| `REDIS_DB` | `storage.redis.db` |
+| `REDIS_TLS` | `storage.redis.tls` |
 
 ## Example
 
