@@ -1,10 +1,10 @@
 package config
 
 import (
-	"github.com/mockzilla/mockzilla/v2/internal/envfilter"
 	"testing"
 	"time"
 
+	"github.com/mockzilla/mockzilla/v2/internal/envfilter"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

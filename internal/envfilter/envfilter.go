@@ -15,17 +15,12 @@ import (
 // ErrInvalid marks environment values that could not be parsed.
 var ErrInvalid = errors.New("invalid environment variable")
 
-// Apply applies the environment to cfg. A variable that cannot be parsed is left
-// unapplied and the rest still apply. The error wraps ErrInvalid and names the bad
-// variables, never their values. T must have no nested struct pointers: env skips
-// those when listing variables, so a bad value inside one would go unnamed. For such
-// a struct use ApplyWith.
+// Apply is ApplyWith for a struct with no nested struct pointers, which env would skip when naming bad variables.
 func Apply[T any](cfg *T) error {
 	return ApplyWith(cfg, func() any { return new(T) })
 }
 
-// ApplyWith is Apply for a struct with nested struct pointers. fresh returns a new
-// value of cfg's type with those pointers allocated.
+// ApplyWith sets cfg from the environment, skipping and naming, never showing, each variable that fails to parse into fresh(), a new cfg with its nested struct pointers allocated.
 func ApplyWith(cfg any, fresh func() any) error {
 	bad := badKeys(fresh)
 	environ := env.ToMap(os.Environ())
