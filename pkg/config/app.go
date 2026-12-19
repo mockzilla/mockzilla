@@ -141,7 +141,7 @@ func NewDefaultAppConfig(baseDir string) *AppConfig {
 
 // NewAppConfigFromBytes creates an AppConfig from YAML bytes, filling missing values with defaults.
 // Environment variables override YAML values when set (via `env` struct tags).
-// A bad environment value returns the usable config with an error wrapping ErrEnvOverrides.
+// A bad environment value returns the usable config with an error wrapping ErrInvalidEnv.
 func NewAppConfigFromBytes(bts []byte, baseDir string) (*AppConfig, error) {
 	cfg := NewDefaultAppConfig(baseDir)
 	if err := yaml.Unmarshal(bts, cfg); err != nil {
@@ -149,7 +149,7 @@ func NewAppConfigFromBytes(bts []byte, baseDir string) (*AppConfig, error) {
 	}
 	cfg.Paths = NewPaths(baseDir)
 
-	// Ensure nested structs exist so env.Parse can populate them.
+	// Ensure nested structs exist so ApplyEnv can populate them.
 	if cfg.History == nil {
 		cfg.History = NewDefaultAppHistoryConfig()
 	}
@@ -170,9 +170,6 @@ func NewAppConfigFromBytes(bts []byte, baseDir string) (*AppConfig, error) {
 	}
 
 	envErr := ApplyEnv(cfg)
-	for i, h := range cfg.Upstream.AllowHosts {
-		cfg.Upstream.AllowHosts[i] = strings.TrimSpace(h)
-	}
 	if err := cfg.Upstream.Validate(); err != nil {
 		return nil, err
 	}

@@ -104,7 +104,7 @@ func BuildSetup(args []string) (*Setup, error) {
 	if errors.Is(err, config.ErrInvalidAllowHosts) {
 		return nil, err
 	}
-	if err != nil && !errors.Is(err, config.ErrEnvOverrides) {
+	if err != nil && !errors.Is(err, config.ErrInvalidEnv) {
 		slog.Warn("Failed to load app.yml, using defaults", "error", err)
 		appCfg = config.NewDefaultAppConfig(baseDir)
 	}

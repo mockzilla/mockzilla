@@ -1,75 +1,14 @@
 package config
 
-import (
-	"errors"
-	"fmt"
-	"os"
-	"slices"
-	"strings"
-
-	"github.com/caarlos0/env/v11"
-)
+import "errors"
 
 // ErrInvalidAllowHosts marks a bad upstream.allowHosts entry.
 var ErrInvalidAllowHosts = errors.New("invalid upstream.allowHosts entry")
 
-// ErrEnvOverrides marks environment values that could not be parsed.
+// ErrInvalidEnv marks environment values that could not be parsed.
 // The config returned with it is usable: the file's settings are kept and
 // every value that did parse is applied.
-var ErrEnvOverrides = errors.New("invalid environment variable")
-
-// ApplyEnv applies environment overrides to cfg. Values that parse are applied
-// even when others fail. The error wraps ErrEnvOverrides and names the bad
-// variables, never their values.
-func ApplyEnv(cfg *AppConfig) error {
-	var prevHistory, prevReplay *bool
-	if cfg.History != nil {
-		prevHistory = cfg.History.Enabled
-	}
-	if cfg.Replay != nil {
-		prevReplay = cfg.Replay.Enabled
-	}
-	if err := env.Parse(cfg); err == nil {
-		return nil
-	}
-	bad := badEnvKeys()
-	// env allocates a *bool before it fails to parse it, which would read as false.
-	if cfg.History != nil && slices.Contains(bad, "ROUTER_HISTORY_ENABLED") {
-		cfg.History.Enabled = prevHistory
-	}
-	if cfg.Replay != nil && slices.Contains(bad, "ROUTER_REPLAY_ENABLED") {
-		cfg.Replay.Enabled = prevReplay
-	}
-	if len(bad) == 0 {
-		return ErrEnvOverrides
-	}
-	return fmt.Errorf("%w: %s", ErrEnvOverrides, strings.Join(bad, ", "))
-}
-
-// badEnvKeys parses each set variable alone into a scratch config and returns the ones that fail.
-func badEnvKeys() []string {
-	probe := NewDefaultAppConfig("")
-	probe.Storage.Redis = &RedisConfig{}
-	params, err := env.GetFieldParams(probe)
-	if err != nil {
-		return nil
-	}
-	var bad []string
-	for _, p := range params {
-		val, ok := os.LookupEnv(p.OwnKey)
-		if !ok {
-			continue
-		}
-		scratch := NewDefaultAppConfig("")
-		scratch.Storage.Redis = &RedisConfig{}
-		opts := env.Options{Environment: map[string]string{p.OwnKey: val}}
-		if env.ParseWithOptions(scratch, opts) != nil {
-			bad = append(bad, p.OwnKey)
-		}
-	}
-	slices.Sort(bad)
-	return slices.Compact(bad)
-}
+var ErrInvalidEnv = errors.New("invalid environment variable")
 
 // Reasons an allowHosts entry is refused, wrapped under ErrInvalidAllowHosts.
 var (

@@ -533,7 +533,7 @@ func TestNewAppConfigFromBytesBadEnv(t *testing.T) {
 				t.Setenv(k, v)
 			}
 			cfg, err := NewAppConfigFromBytes(file, "/base")
-			require.ErrorIs(t, err, ErrEnvOverrides)
+			require.ErrorIs(t, err, ErrInvalidEnv)
 			require.NotNil(t, cfg)
 			for _, n := range tt.wantErrNames {
 				assert2.Contains(t, err.Error(), n)

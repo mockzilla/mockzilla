@@ -221,8 +221,14 @@ If a variable has a value that cannot be parsed, the engine logs an error naming
 
 | Variable | Overrides |
 |----------|-----------|
+| `APP_TITLE` | `title` |
+| `APP_PORT` | `port` |
 | `APP_BASE_URL` | `baseURL` |
 | `APP_INTERNAL_URL` | `internalURL` |
+| `APP_HOME_URL` | `homeURL` |
+| `APP_SERVICE_URL` | `serviceURL` |
+| `APP_ASSETS_URL` | `assetsURL` |
+| `APP_DISABLE_UI` | `disableUI` |
 | `APP_UPSTREAM_ALLOW_HOSTS` | `upstream.allowHosts` (comma-separated, replaces the file's list) |
 | `APP_UPSTREAM_ALLOW_PRIVATE` | `upstream.allowPrivate` |
 | `ROUTER_HISTORY_ENABLED` | `history.enabled` |
@@ -237,6 +243,12 @@ If a variable has a value that cannot be parsed, the engine logs an error naming
 | `STORAGE_TYPE` | `storage.type` |
 | `STORAGE_STRICT` | `storage.strict` |
 | `STORAGE_INSTALL` | `storage.install` |
+| `REDIS_HOST` | `storage.redis.host` |
+| `REDIS_PORT` | `storage.redis.port` (default `6379`) |
+| `REDIS_USERNAME` | `storage.redis.username` |
+| `REDIS_PASSWORD` | `storage.redis.password` |
+| `REDIS_DB` | `storage.redis.db` |
+| `REDIS_TLS` | `storage.redis.tls` |
 
 ## Example
 

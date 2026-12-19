@@ -53,7 +53,7 @@ func TestLoadAppConfig(t *testing.T) {
 			[]byte("basicAuth:\n  user: admin\n"), 0o644))
 
 		cfg, err := loadAppConfig(dir, baseDir)
-		require.ErrorIs(t, err, config.ErrEnvOverrides)
+		require.ErrorIs(t, err, config.ErrInvalidEnv)
 		require.NotNil(t, cfg)
 		assert.Equal(t, "admin", cfg.BasicAuth.User)
 	})

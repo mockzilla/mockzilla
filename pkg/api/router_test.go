@@ -1265,6 +1265,17 @@ history:
 		assert.Empty(t, cfg.Replay.URL)
 	})
 
+	t.Run("bad allow hosts env fails when file missing", func(t *testing.T) {
+		t.Setenv("APP_UPSTREAM_ALLOW_HOSTS", "a.com,*")
+
+		defer func() {
+			err, ok := recover().(error)
+			require.True(t, ok)
+			assert.ErrorIs(t, err, config.ErrInvalidAllowHosts)
+		}()
+		loadAppConfig(t.TempDir())
+	})
+
 	t.Run("uses defaults when file missing", func(t *testing.T) {
 		tmpDir := t.TempDir()
 

@@ -611,6 +611,22 @@ func TestBuildSetupHidesDisabledURLs(t *testing.T) {
 	})
 }
 
+func TestBuildSetupKeepsAppYmlOnBadEnv(t *testing.T) {
+	spec := "openapi: 3.0.0\ninfo:\n  title: t\n  version: \"1\"\npaths: {}\n"
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "openapi.yml"), []byte(spec), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "app.yml"),
+		[]byte("basicAuth:\n  user: admin\n  password: secret\n"), 0o644))
+	t.Setenv("ROUTER_HISTORY_ENABLED", "yes")
+
+	setup, err := BuildSetup([]string{dir, "--port", "0"})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = setup.listener.Close() })
+
+	assert.Equal(t, "admin", setup.AppCfg.BasicAuth.User)
+	assert.Equal(t, "secret", setup.AppCfg.BasicAuth.Password)
+}
+
 func TestBuildSetupRefusesBadAllowHosts(t *testing.T) {
 	spec := "openapi: 3.0.0\ninfo:\n  title: t\n  version: \"1\"\npaths: {}\n"
 
