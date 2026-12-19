@@ -6,7 +6,7 @@ App-level configuration for Mockzilla server.
 
 `resources/data/app.yml`
 
-For portable mode, use the `--config` flag with the `app` section. See [Portable Mode](../usage/portable.md).
+For portable mode, put `app.yml` at the root of the data dir. See [Portable Mode](../usage/portable.md).
 
 For Docker, mount your custom config:
 ```yaml
@@ -74,14 +74,14 @@ history:
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `history.enabled` | bool | `true` | Enable history API and UI tab |
+| `history.enabled` | bool | `true` | Record history and serve its API and UI tab |
 | `history.url` | string | `/.history` | URL prefix for history API endpoints |
 | `history.disableURL` | bool | `false` | Hide the history API and UI tab, and keep recording |
 | `history.duration` | duration | `60m` | How long to keep request history in memory; a service's `history.duration` overrides it |
 
 Setting `enabled: false` hides the History tab from the UI, disables the history API endpoints and stops recording for every service that does not set its own `history.enabled` in its [service configuration](service.md).
 
-Setting `disableURL: true` hides the tab and the endpoints only. Recording goes on, so storage that persists history still gets every request.
+Setting `disableURL: true` hides the tab and the endpoints only. Recording is unchanged.
 
 The `ROUTER_HISTORY_ENABLED`, `ROUTER_HISTORY_DISABLE_URL` and `ROUTER_HISTORY_DURATION` environment variables override `history.enabled`, `history.disableURL` and `history.duration`.
 
@@ -98,7 +98,7 @@ replay:
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `replay.enabled` | bool | `true` | Enable the replay explorer API and UI tab |
+| `replay.enabled` | bool | `true` | Record and serve replays, and serve the replay explorer API and UI tab |
 | `replay.url` | string | `/.replay` | URL prefix for the replay explorer API |
 | `replay.disableURL` | bool | `false` | Hide the replay explorer API and UI tab, and keep recording and serving replays |
 | `replay.duration` | duration | `24h` | Default recording TTL; a service's `replay.duration` overrides it |
@@ -123,7 +123,7 @@ basicAuth:
 |-------|------|---------|-------------|
 | `basicAuth.user` | string | - | User name |
 | `basicAuth.password` | string | - | Password, compared as given |
-| `basicAuth.passwordHash` | string | - | Hex SHA-256 of the password, so the password itself is not stored; used instead of `password` when both are set |
+| `basicAuth.passwordHash` | string | - | Lowercase hex SHA-256 of the password with no trailing newline (`printf %s 'secret' \| sha256sum`), so the password itself is not stored; used instead of `password` when both are set |
 
 Auth is on only when `user` and one of the two passwords are set. Without it, the explorer answers anyone who can reach the server, and its history shows the requests other callers sent. To keep recording history without serving it, set `history.disableURL: true` and `replay.disableURL: true`.
 
@@ -215,7 +215,7 @@ With `APP_UPSTREAM_ALLOW_HOSTS` set to a comma-separated list (spaces around com
 
 ## Environment Variables
 
-Environment variables override file values:
+Environment variables override file values. Boolean variables take `true` or `false`.
 
 | Variable | Overrides |
 |----------|-----------|

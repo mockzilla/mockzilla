@@ -576,6 +576,39 @@ func TestBuildSetupBindsListenerBeforeServing(t *testing.T) {
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 }
 
+func TestBuildSetupHidesDisabledURLs(t *testing.T) {
+	spec := "openapi: 3.0.0\ninfo:\n  title: t\n  version: \"1\"\npaths: {}\n"
+
+	t.Run("Env switches with no app.yml", func(t *testing.T) {
+		dir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "openapi.yml"), []byte(spec), 0o644))
+		t.Setenv("ROUTER_HISTORY_DISABLE_URL", "true")
+		t.Setenv("ROUTER_REPLAY_ENABLED", "false")
+
+		setup, err := BuildSetup([]string{dir, "--port", "0"})
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = setup.listener.Close() })
+
+		assert.Empty(t, setup.AppCfg.History.URL)
+		assert.Empty(t, setup.AppCfg.Replay.URL)
+	})
+
+	t.Run(".env overrides app.yml", func(t *testing.T) {
+		dir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "openapi.yml"), []byte(spec), 0o644))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "app.yml"), []byte("history:\n  disableURL: true\n"), 0o644))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, ".env"), []byte("ROUTER_HISTORY_DISABLE_URL=false\n"), 0o644))
+		t.Chdir(dir)
+		t.Cleanup(func() { _ = os.Unsetenv("ROUTER_HISTORY_DISABLE_URL") })
+
+		setup, err := BuildSetup([]string{dir, "--port", "0"})
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = setup.listener.Close() })
+
+		assert.Equal(t, config.DefaultHistoryURL, setup.AppCfg.History.URL)
+	})
+}
+
 func TestBuildSetupRefusesBadAllowHosts(t *testing.T) {
 	spec := "openapi: 3.0.0\ninfo:\n  title: t\n  version: \"1\"\npaths: {}\n"
 

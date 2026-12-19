@@ -42,7 +42,7 @@
           "properties": {
             "enabled": {
               "type": "boolean",
-              "description": "Enable history API and UI tab.",
+              "description": "Record history and serve its API and UI tab.",
               "default": true
             },
             "url": {
@@ -68,7 +68,7 @@
           "properties": {
             "enabled": {
               "type": "boolean",
-              "description": "Enable the replay explorer API and UI tab.",
+              "description": "Record and serve replays, and serve the replay explorer API and UI tab.",
               "default": true
             },
             "url": {

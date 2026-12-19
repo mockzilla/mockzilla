@@ -9,6 +9,37 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestAppConfig_ClearDisabledURLs(t *testing.T) {
+	off, on := false, true
+	tests := []struct {
+		name       string
+		history    *AppHistoryConfig
+		replay     *AppReplayConfig
+		wantHist   string
+		wantReplay string
+	}{
+		{"nothing switched off", &AppHistoryConfig{URL: "/h"}, &AppReplayConfig{URL: "/r"}, "/h", "/r"},
+		{"history disableURL", &AppHistoryConfig{URL: "/h", DisableURL: true}, &AppReplayConfig{URL: "/r"}, "", "/r"},
+		{"replay disableURL", &AppHistoryConfig{URL: "/h"}, &AppReplayConfig{URL: "/r", DisableURL: true}, "/h", ""},
+		{"history enabled false", &AppHistoryConfig{URL: "/h", Enabled: &off}, &AppReplayConfig{URL: "/r"}, "", "/r"},
+		{"replay enabled false", &AppHistoryConfig{URL: "/h"}, &AppReplayConfig{URL: "/r", Enabled: &off}, "/h", ""},
+		{"disableURL wins over enabled true", &AppHistoryConfig{URL: "/h", Enabled: &on, DisableURL: true}, &AppReplayConfig{URL: "/r", Enabled: &on, DisableURL: true}, "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := &AppConfig{History: tt.history, Replay: tt.replay}
+			cfg.ClearDisabledURLs()
+			assert2.Equal(t, tt.wantHist, cfg.History.URL)
+			assert2.Equal(t, tt.wantReplay, cfg.Replay.URL)
+		})
+	}
+
+	t.Run("no history or replay block", func(t *testing.T) {
+		cfg := &AppConfig{}
+		assert2.NotPanics(t, cfg.ClearDisabledURLs)
+	})
+}
+
 func TestNewDefaultAppConfig(t *testing.T) {
 	assert := assert2.New(t)
 
