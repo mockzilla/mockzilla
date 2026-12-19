@@ -387,13 +387,7 @@ func loadAppConfig(baseDir string) *config.AppConfig {
 		if err := env.Parse(cfg); err != nil {
 			slog.Error("Failed to parse env", "error", err)
 		}
-
-		if cfg.History != nil && cfg.History.Enabled != nil && !*cfg.History.Enabled {
-			cfg.History.URL = ""
-		}
-		if cfg.Replay != nil && cfg.Replay.Enabled != nil && !*cfg.Replay.Enabled {
-			cfg.Replay.URL = ""
-		}
+		cfg.ClearDisabledURLs()
 		return cfg
 	}
 
@@ -410,12 +404,7 @@ func loadAppConfig(baseDir string) *config.AppConfig {
 	if err := env.Parse(cfg); err != nil {
 		slog.Error("Failed to parse env", "error", err)
 	}
-	if cfg.History != nil && cfg.History.Enabled != nil && !*cfg.History.Enabled {
-		cfg.History.URL = ""
-	}
-	if cfg.Replay != nil && cfg.Replay.Enabled != nil && !*cfg.Replay.Enabled {
-		cfg.Replay.URL = ""
-	}
+	cfg.ClearDisabledURLs()
 
 	return cfg
 }

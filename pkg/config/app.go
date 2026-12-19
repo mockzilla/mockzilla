@@ -53,11 +53,13 @@ func NewDefaultAppHistoryConfig() *AppHistoryConfig {
 // AppHistoryConfig configures request/response history at the application level.
 // Duration is the default history-recording TTL; a service's history.duration
 // overrides it. Enabled=false stops history recording for all services and hides
-// the history URL; a service's history.enabled overrides.
+// the history URL; a service's history.enabled overrides. DisableURL hides the
+// URL and keeps recording.
 type AppHistoryConfig struct {
-	Enabled  *bool         `yaml:"enabled" env:"ROUTER_HISTORY_ENABLED"`
-	URL      string        `yaml:"url"`
-	Duration time.Duration `yaml:"duration" env:"ROUTER_HISTORY_DURATION"`
+	Enabled    *bool         `yaml:"enabled" env:"ROUTER_HISTORY_ENABLED"`
+	URL        string        `yaml:"url"`
+	DisableURL bool          `yaml:"disableURL" env:"ROUTER_HISTORY_DISABLE_URL"`
+	Duration   time.Duration `yaml:"duration" env:"ROUTER_HISTORY_DURATION"`
 }
 
 // NewDefaultAppReplayConfig creates the default replay config.
@@ -72,10 +74,23 @@ func NewDefaultAppReplayConfig() *AppReplayConfig {
 // application level. Duration is the default replay-recording TTL; a service's
 // replay.duration overrides it. Enabled=false stops replay recording and serving
 // for all services and hides the explorer URL; a service's replay.enabled overrides.
+// DisableURL hides the URL and keeps recording and serving replays.
 type AppReplayConfig struct {
-	Enabled  *bool         `yaml:"enabled" env:"ROUTER_REPLAY_ENABLED"`
-	URL      string        `yaml:"url"`
-	Duration time.Duration `yaml:"duration" env:"ROUTER_REPLAY_DURATION"`
+	Enabled    *bool         `yaml:"enabled" env:"ROUTER_REPLAY_ENABLED"`
+	URL        string        `yaml:"url"`
+	DisableURL bool          `yaml:"disableURL" env:"ROUTER_REPLAY_DISABLE_URL"`
+	Duration   time.Duration `yaml:"duration" env:"ROUTER_REPLAY_DURATION"`
+}
+
+// ClearDisabledURLs empties the history and replay URLs that are switched off,
+// so the route checks only test for "". Call it after env.Parse.
+func (c *AppConfig) ClearDisabledURLs() {
+	if h := c.History; h != nil && (h.DisableURL || (h.Enabled != nil && !*h.Enabled)) {
+		h.URL = ""
+	}
+	if r := c.Replay; r != nil && (r.DisableURL || (r.Enabled != nil && !*r.Enabled)) {
+		r.URL = ""
+	}
 }
 
 // AppUpstreamConfig is the server operator's policy for upstream calls. It is
@@ -164,14 +179,7 @@ func NewAppConfigFromBytes(bts []byte, baseDir string) (*AppConfig, error) {
 		return nil, err
 	}
 
-	// When explicitly disabled (via YAML or env), clear the URL so downstream
-	// checks are simple. After env.Parse so ROUTER_*_ENABLED=false also applies.
-	if cfg.History.Enabled != nil && !*cfg.History.Enabled {
-		cfg.History.URL = ""
-	}
-	if cfg.Replay.Enabled != nil && !*cfg.Replay.Enabled {
-		cfg.Replay.URL = ""
-	}
+	cfg.ClearDisabledURLs()
 
 	// Extract driver-specific config from the YAML section matching the storage type.
 	// e.g. for type: dynamodb, capture the "dynamodb:" map.

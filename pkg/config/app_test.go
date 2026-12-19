@@ -285,6 +285,35 @@ editor:
 		}
 	})
 
+	t.Run("history and replay disableURL and their env vars", func(t *testing.T) {
+		tests := []struct {
+			name       string
+			yml        []byte
+			env        map[string]string
+			wantHist   string
+			wantReplay string
+		}{
+			{"neither", []byte("title: x\n"), nil, "/.history", "/.replay"},
+			{"history env", []byte("title: x\n"), map[string]string{"ROUTER_HISTORY_DISABLE_URL": "true"}, "", "/.replay"},
+			{"replay env", []byte("title: x\n"), map[string]string{"ROUTER_REPLAY_DISABLE_URL": "true"}, "/.history", ""},
+			{"file with a custom url", []byte("history:\n  url: /h\n  disableURL: true\nreplay:\n  url: /r\n  disableURL: true\n"), nil, "", ""},
+			{"env wins over file false", []byte("history:\n  disableURL: false\n"), map[string]string{"ROUTER_HISTORY_DISABLE_URL": "true"}, "", "/.replay"},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				for k, v := range tt.env {
+					t.Setenv(k, v)
+				}
+				cfg, err := NewAppConfigFromBytes(tt.yml, "/base")
+				assert.NoError(err)
+				assert.Equal(tt.wantHist, cfg.History.URL)
+				assert.Equal(tt.wantReplay, cfg.Replay.URL)
+				assert.Nil(cfg.History.Enabled)
+				assert.Nil(cfg.Replay.Enabled)
+			})
+		}
+	})
+
 	t.Run("uses defaults for missing fields", func(t *testing.T) {
 		yaml := []byte(`
 title: Custom Title

@@ -76,11 +76,14 @@ history:
 |--------|------|---------|-------------|
 | `history.enabled` | bool | `true` | Enable history API and UI tab |
 | `history.url` | string | `/.history` | URL prefix for history API endpoints |
+| `history.disableURL` | bool | `false` | Hide the history API and UI tab, and keep recording |
 | `history.duration` | duration | `60m` | How long to keep request history in memory; a service's `history.duration` overrides it |
 
-Setting `enabled: false` hides the History tab from the UI and disables the history API endpoints. History recording per service is controlled separately via [service configuration](service.md).
+Setting `enabled: false` hides the History tab from the UI, disables the history API endpoints and stops recording for every service that does not set its own `history.enabled` in its [service configuration](service.md).
 
-The `ROUTER_HISTORY_DURATION` environment variable overrides `history.duration`.
+Setting `disableURL: true` hides the tab and the endpoints only. Recording goes on, so storage that persists history still gets every request.
+
+The `ROUTER_HISTORY_ENABLED`, `ROUTER_HISTORY_DISABLE_URL` and `ROUTER_HISTORY_DURATION` environment variables override `history.enabled`, `history.disableURL` and `history.duration`.
 
 ## Replay Configuration
 
@@ -97,11 +100,34 @@ replay:
 |--------|------|---------|-------------|
 | `replay.enabled` | bool | `true` | Enable the replay explorer API and UI tab |
 | `replay.url` | string | `/.replay` | URL prefix for the replay explorer API |
+| `replay.disableURL` | bool | `false` | Hide the replay explorer API and UI tab, and keep recording and serving replays |
 | `replay.duration` | duration | `24h` | Default recording TTL; a service's `replay.duration` overrides it |
 
-Setting `enabled: false` hides the Replay tab from the UI and disables the replay explorer API endpoints. Replay recording itself is activated per request (via the `X-Mockzilla-Replay` header or a service's `auto-replay`); see [Replay](../replay.md).
+Setting `enabled: false` hides the Replay tab from the UI, disables the replay explorer API endpoints and stops recording and serving replays for every service that does not set its own `replay.enabled`. Where it is on, recording is activated per request (via the `X-Mockzilla-Replay` header or a service's `auto-replay`); see [Replay](../replay.md).
 
-The `ROUTER_REPLAY_DURATION` environment variable overrides `replay.duration`.
+Setting `disableURL: true` hides the tab and the endpoints only. Replays are still recorded and served.
+
+The `ROUTER_REPLAY_ENABLED`, `ROUTER_REPLAY_DISABLE_URL` and `ROUTER_REPLAY_DURATION` environment variables override `replay.enabled`, `replay.disableURL` and `replay.duration`.
+
+## Basic Auth
+
+Put the API Explorer behind HTTP Basic Auth: the UI, the services list, history and replay. The mock endpoints never ask for it.
+
+```yaml
+basicAuth:
+  user: admin
+  password: change-me
+```
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `basicAuth.user` | string | - | User name |
+| `basicAuth.password` | string | - | Password, compared as given |
+| `basicAuth.passwordHash` | string | - | Hex SHA-256 of the password, so the password itself is not stored; used instead of `password` when both are set |
+
+Auth is on only when `user` and one of the two passwords are set. Without it, the explorer answers anyone who can reach the server, and its history shows the requests other callers sent. To keep recording history without serving it, set `history.disableURL: true` and `replay.disableURL: true`.
+
+The `MOCKZILLA_BASIC_AUTH_USER`, `MOCKZILLA_BASIC_AUTH_PASSWORD` and `MOCKZILLA_BASIC_AUTH_PASSWORD_HASH` environment variables override the three fields.
 
 ## Storage Configuration
 
@@ -197,8 +223,15 @@ Environment variables override file values:
 | `APP_INTERNAL_URL` | `internalURL` |
 | `APP_UPSTREAM_ALLOW_HOSTS` | `upstream.allowHosts` (comma-separated, replaces the file's list) |
 | `APP_UPSTREAM_ALLOW_PRIVATE` | `upstream.allowPrivate` |
+| `ROUTER_HISTORY_ENABLED` | `history.enabled` |
+| `ROUTER_HISTORY_DISABLE_URL` | `history.disableURL` |
 | `ROUTER_HISTORY_DURATION` | `history.duration` |
+| `ROUTER_REPLAY_ENABLED` | `replay.enabled` |
+| `ROUTER_REPLAY_DISABLE_URL` | `replay.disableURL` |
 | `ROUTER_REPLAY_DURATION` | `replay.duration` |
+| `MOCKZILLA_BASIC_AUTH_USER` | `basicAuth.user` |
+| `MOCKZILLA_BASIC_AUTH_PASSWORD` | `basicAuth.password` |
+| `MOCKZILLA_BASIC_AUTH_PASSWORD_HASH` | `basicAuth.passwordHash` |
 | `STORAGE_TYPE` | `storage.type` |
 | `STORAGE_STRICT` | `storage.strict` |
 | `STORAGE_INSTALL` | `storage.install` |

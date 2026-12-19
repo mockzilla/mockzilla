@@ -1179,6 +1179,23 @@ func TestRouter_RegisterService_HistoryDisablePushdown(t *testing.T) {
 		assert.False(t, router.GetServices()["svc"].Config.HistoryEnabled())
 	})
 
+	t.Run("disableURL keeps recording on", func(t *testing.T) {
+		router := newTestRouter(t)
+		router.config.History.DisableURL = true
+		router.config.Replay.DisableURL = true
+		router.config.ClearDisabledURLs()
+
+		svcCfg := config.NewServiceConfig()
+		svcCfg.Name = "svc"
+		service := &mockService{name: "svc", config: svcCfg, routes: func(r chi.Router) {}}
+		registerTestService(router, service)
+
+		assert.Empty(t, router.config.History.URL)
+		assert.Empty(t, router.config.Replay.URL)
+		assert.True(t, router.GetServices()["svc"].Config.HistoryEnabled())
+		assert.True(t, router.GetServices()["svc"].Config.ReplayEnabled())
+	})
+
 	t.Run("service opt-in overrides app-level disable", func(t *testing.T) {
 		router := newTestRouter(t)
 		disabled := false
