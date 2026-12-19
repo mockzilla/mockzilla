@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strconv"
+	"slices"
 	"strings"
 
 	"github.com/caarlos0/env/v11"
@@ -19,8 +19,8 @@ var ErrInvalidAllowHosts = errors.New("invalid upstream.allowHosts entry")
 var ErrEnvOverrides = errors.New("invalid environment variable")
 
 // ApplyEnv applies environment overrides to cfg. Values that parse are applied
-// even when others fail. The error wraps ErrEnvOverrides and names the fields,
-// never the values.
+// even when others fail. The error wraps ErrEnvOverrides and names the bad
+// variables, never their values.
 func ApplyEnv(cfg *AppConfig) error {
 	var prevHistory, prevReplay *bool
 	if cfg.History != nil {
@@ -29,36 +29,46 @@ func ApplyEnv(cfg *AppConfig) error {
 	if cfg.Replay != nil {
 		prevReplay = cfg.Replay.Enabled
 	}
-	err := env.Parse(cfg)
-	if err == nil {
+	if err := env.Parse(cfg); err == nil {
 		return nil
 	}
+	bad := badEnvKeys()
 	// env allocates a *bool before it fails to parse it, which would read as false.
-	if cfg.History != nil && !isBool("ROUTER_HISTORY_ENABLED") {
+	if cfg.History != nil && slices.Contains(bad, "ROUTER_HISTORY_ENABLED") {
 		cfg.History.Enabled = prevHistory
 	}
-	if cfg.Replay != nil && !isBool("ROUTER_REPLAY_ENABLED") {
+	if cfg.Replay != nil && slices.Contains(bad, "ROUTER_REPLAY_ENABLED") {
 		cfg.Replay.Enabled = prevReplay
 	}
-	var names []string
-	var agg env.AggregateError
-	if errors.As(err, &agg) {
-		for _, e := range agg.Errors {
-			var pe env.ParseError
-			if errors.As(e, &pe) {
-				names = append(names, pe.Name)
-			}
-		}
-	}
-	if len(names) == 0 {
+	if len(bad) == 0 {
 		return ErrEnvOverrides
 	}
-	return fmt.Errorf("%w for fields: %s", ErrEnvOverrides, strings.Join(names, ", "))
+	return fmt.Errorf("%w: %s", ErrEnvOverrides, strings.Join(bad, ", "))
 }
 
-func isBool(name string) bool {
-	_, err := strconv.ParseBool(os.Getenv(name))
-	return err == nil
+// badEnvKeys parses each set variable alone into a scratch config and returns the ones that fail.
+func badEnvKeys() []string {
+	probe := NewDefaultAppConfig("")
+	probe.Storage.Redis = &RedisConfig{}
+	params, err := env.GetFieldParams(probe)
+	if err != nil {
+		return nil
+	}
+	var bad []string
+	for _, p := range params {
+		val, ok := os.LookupEnv(p.OwnKey)
+		if !ok {
+			continue
+		}
+		scratch := NewDefaultAppConfig("")
+		scratch.Storage.Redis = &RedisConfig{}
+		opts := env.Options{Environment: map[string]string{p.OwnKey: val}}
+		if env.ParseWithOptions(scratch, opts) != nil {
+			bad = append(bad, p.OwnKey)
+		}
+	}
+	slices.Sort(bad)
+	return slices.Compact(bad)
 }
 
 // Reasons an allowHosts entry is refused, wrapped under ErrInvalidAllowHosts.

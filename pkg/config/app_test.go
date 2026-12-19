@@ -517,14 +517,14 @@ func TestNewAppConfigFromBytesBadEnv(t *testing.T) {
 			env:          map[string]string{"ROUTER_HISTORY_ENABLED": "yes", "APP_TITLE": "From Env"},
 			wantTitle:    "From Env",
 			wantHistURL:  DefaultHistoryURL,
-			wantErrNames: []string{"Enabled"},
+			wantErrNames: []string{"ROUTER_HISTORY_ENABLED"},
 		},
 		{
 			name:         "disable url still clears the url",
 			env:          map[string]string{"ROUTER_REPLAY_ENABLED": "yes", "ROUTER_HISTORY_DISABLE_URL": "true"},
 			wantTitle:    "From File",
 			wantHistURL:  "",
-			wantErrNames: []string{"Enabled"},
+			wantErrNames: []string{"ROUTER_REPLAY_ENABLED"},
 		},
 	}
 	for _, tt := range tests {
