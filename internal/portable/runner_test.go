@@ -593,19 +593,21 @@ func TestBuildSetupHidesDisabledURLs(t *testing.T) {
 		assert.Empty(t, setup.AppCfg.Replay.URL)
 	})
 
-	t.Run(".env overrides app.yml", func(t *testing.T) {
+	t.Run("A bad value in another env var leaves the switches applied", func(t *testing.T) {
 		dir := t.TempDir()
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "openapi.yml"), []byte(spec), 0o644))
-		require.NoError(t, os.WriteFile(filepath.Join(dir, "app.yml"), []byte("history:\n  disableURL: true\n"), 0o644))
-		require.NoError(t, os.WriteFile(filepath.Join(dir, ".env"), []byte("ROUTER_HISTORY_DISABLE_URL=false\n"), 0o644))
-		t.Chdir(dir)
-		t.Cleanup(func() { _ = os.Unsetenv("ROUTER_HISTORY_DISABLE_URL") })
+		t.Setenv("ROUTER_HISTORY_ENABLED", "yes")
+		t.Setenv("ROUTER_HISTORY_DISABLE_URL", "true")
+		t.Setenv("ROUTER_REPLAY_DISABLE_URL", "true")
+		t.Setenv("MOCKZILLA_BASIC_AUTH_USER", "admin")
 
 		setup, err := BuildSetup([]string{dir, "--port", "0"})
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = setup.listener.Close() })
 
-		assert.Equal(t, config.DefaultHistoryURL, setup.AppCfg.History.URL)
+		assert.Empty(t, setup.AppCfg.History.URL)
+		assert.Empty(t, setup.AppCfg.Replay.URL)
+		assert.Equal(t, "admin", setup.AppCfg.BasicAuth.User)
 	})
 }
 

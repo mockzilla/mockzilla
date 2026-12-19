@@ -123,7 +123,7 @@ basicAuth:
 |-------|------|---------|-------------|
 | `basicAuth.user` | string | - | User name |
 | `basicAuth.password` | string | - | Password, compared as given |
-| `basicAuth.passwordHash` | string | - | Lowercase hex SHA-256 of the password with no trailing newline (`printf %s 'secret' \| sha256sum`), so the password itself is not stored; used instead of `password` when both are set |
+| `basicAuth.passwordHash` | string | - | Lowercase hex SHA-256 of the password with no trailing newline (the first field of `printf %s 'secret' \| sha256sum`), so the password itself is not stored; used instead of `password` when both are set |
 
 Auth is on only when `user` and one of the two passwords are set. Without it, the explorer answers anyone who can reach the server, and its history shows the requests other callers sent. To keep recording history without serving it, set `history.disableURL: true` and `replay.disableURL: true`.
 

@@ -101,9 +101,6 @@ func BuildSetup(args []string) (*Setup, error) {
 	baseDir := filepath.Join(os.TempDir(), "mockzilla-portable")
 	_ = os.MkdirAll(baseDir, 0o755)
 
-	// Before app.yml, so .env overrides the file the way the process env does.
-	_ = godotenv.Load(".env")
-
 	appCfg, err := loadAppConfig(rootFromArgs(positional), baseDir)
 	if errors.Is(err, config.ErrInvalidAllowHosts) {
 		return nil, err
@@ -112,6 +109,9 @@ func BuildSetup(args []string) (*Setup, error) {
 		slog.Warn("Failed to load app.yml, using defaults", "error", err)
 		appCfg = config.NewDefaultAppConfig(baseDir)
 	}
+
+	// Load .env before env.Parse so a self-host .env (e.g. basic auth) is honored.
+	_ = godotenv.Load(".env")
 
 	// Env vars override the file/default values via struct tags.
 	if err := env.Parse(appCfg); err != nil {
