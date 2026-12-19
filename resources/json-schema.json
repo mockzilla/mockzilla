@@ -50,6 +50,11 @@
               "description": "URL prefix for history API endpoints.",
               "default": "/.history"
             },
+            "disableURL": {
+              "type": "boolean",
+              "description": "Hide the history API and UI tab, and keep recording.",
+              "default": false
+            },
             "duration": {
               "type": "string",
               "description": "Duration to keep request history (e.g., '60m', '2h'). A service's history.duration overrides it.",
@@ -70,6 +75,11 @@
               "type": "string",
               "description": "URL prefix for the replay explorer API.",
               "default": "/.replay"
+            },
+            "disableURL": {
+              "type": "boolean",
+              "description": "Hide the replay explorer API and UI tab, and keep recording and serving replays.",
+              "default": false
             },
             "duration": {
               "type": "string",

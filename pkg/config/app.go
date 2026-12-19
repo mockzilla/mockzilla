@@ -34,6 +34,17 @@ type AppConfig struct {
 	Extra             map[string]any     `yaml:"extra"`
 }
 
+// ClearDisabledURLs empties the history and replay URLs that are switched off,
+// so the route checks only test for "". Call it after env.Parse.
+func (c *AppConfig) ClearDisabledURLs() {
+	if h := c.History; h != nil && (h.DisableURL || (h.Enabled != nil && !*h.Enabled)) {
+		h.URL = ""
+	}
+	if r := c.Replay; r != nil && (r.DisableURL || (r.Enabled != nil && !*r.Enabled)) {
+		r.URL = ""
+	}
+}
+
 const (
 	DefaultHistoryURL      = "/.history"
 	DefaultHistoryDuration = 60 * time.Minute
@@ -80,17 +91,6 @@ type AppReplayConfig struct {
 	URL        string        `yaml:"url"`
 	DisableURL bool          `yaml:"disableURL" env:"ROUTER_REPLAY_DISABLE_URL"`
 	Duration   time.Duration `yaml:"duration" env:"ROUTER_REPLAY_DURATION"`
-}
-
-// ClearDisabledURLs empties the history and replay URLs that are switched off,
-// so the route checks only test for "". Call it after env.Parse.
-func (c *AppConfig) ClearDisabledURLs() {
-	if h := c.History; h != nil && (h.DisableURL || (h.Enabled != nil && !*h.Enabled)) {
-		h.URL = ""
-	}
-	if r := c.Replay; r != nil && (r.DisableURL || (r.Enabled != nil && !*r.Enabled)) {
-		r.URL = ""
-	}
 }
 
 // AppUpstreamConfig is the server operator's policy for upstream calls. It is
