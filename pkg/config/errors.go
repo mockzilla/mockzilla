@@ -1,6 +1,10 @@
 package config
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/mockzilla/mockzilla/v2/internal/envfilter"
+)
 
 // ErrInvalidAllowHosts marks a bad upstream.allowHosts entry.
 var ErrInvalidAllowHosts = errors.New("invalid upstream.allowHosts entry")
@@ -8,7 +12,7 @@ var ErrInvalidAllowHosts = errors.New("invalid upstream.allowHosts entry")
 // ErrInvalidEnv marks environment values that could not be parsed.
 // The config returned with it is usable: the file's settings are kept and
 // every value that did parse is applied.
-var ErrInvalidEnv = errors.New("invalid environment variable")
+var ErrInvalidEnv = envfilter.ErrInvalid
 
 // Reasons an allowHosts entry is refused, wrapped under ErrInvalidAllowHosts.
 var (

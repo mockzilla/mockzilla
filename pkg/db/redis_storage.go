@@ -4,10 +4,10 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
-	"log/slog"
 	"sync"
 	"time"
 
+	"github.com/mockzilla/mockzilla/v2/internal/envfilter"
 	"github.com/mockzilla/mockzilla/v2/pkg/config"
 	"github.com/redis/go-redis/v9"
 )
@@ -154,8 +154,8 @@ func openRedis(options map[string]any) (Storage, error) {
 		return nil, fmt.Errorf("parsing redis options: %w", err)
 	}
 
-	if err := config.ApplyEnvTo(cfg); err != nil {
-		slog.Error("Failed to parse redis env, ignoring it", "error", err)
+	if err := envfilter.Apply(cfg); err != nil {
+		return nil, fmt.Errorf("applying redis env overrides: %w", err)
 	}
 
 	return newRedisStorage(cfg)

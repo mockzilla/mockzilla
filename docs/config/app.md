@@ -219,6 +219,8 @@ Environment variables override file values. Boolean variables take `true` or `fa
 
 If a variable has a value that cannot be parsed, the engine logs an error naming the variable, without its value, and ignores it. The rest of `app.yml` and the other variables still apply.
 
+A bad `REDIS_*` value stops Redis storage from opening instead, because skipping it could connect without TLS or to the wrong database.
+
 | Variable | Overrides |
 |----------|-----------|
 | `APP_TITLE` | `title` |

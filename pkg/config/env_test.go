@@ -1,6 +1,7 @@
 package config
 
 import (
+	"github.com/mockzilla/mockzilla/v2/internal/envfilter"
 	"testing"
 	"time"
 
@@ -87,21 +88,6 @@ func TestApplyEnv(t *testing.T) {
 	}
 }
 
-func TestApplyEnvTo(t *testing.T) {
-	t.Setenv("REDIS_DB", "abc")
-	t.Setenv("REDIS_TLS", "maybe")
-	t.Setenv("REDIS_HOST", "h")
-
-	cfg := &RedisConfig{DB: 3}
-	err := ApplyEnvTo(cfg)
-	require.ErrorIs(t, err, ErrInvalidEnv)
-	assert.Contains(t, err.Error(), "REDIS_DB, REDIS_TLS")
-	assert.NotContains(t, err.Error(), "abc")
-	assert.NotContains(t, err.Error(), "maybe")
-	assert.Equal(t, 3, cfg.DB)
-	assert.Equal(t, "h", cfg.Host)
-}
-
 func TestRedisAddressWithEnv(t *testing.T) {
 	tests := []struct {
 		name string
@@ -120,7 +106,7 @@ func TestRedisAddressWithEnv(t *testing.T) {
 				t.Setenv(k, v)
 			}
 			cfg := tt.cfg
-			require.NoError(t, ApplyEnvTo(&cfg))
+			require.NoError(t, envfilter.Apply(&cfg))
 			assert.Equal(t, tt.want, cfg.GetAddress())
 		})
 	}
