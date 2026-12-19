@@ -9,14 +9,7 @@ import (
 )
 
 func TestApplyEnv(t *testing.T) {
-	on := true
-	newCfg := func() *AppConfig {
-		cfg := NewDefaultAppConfig("/base")
-		cfg.History.Enabled = &on
-		cfg.Replay.Enabled = &on
-		cfg.Storage.Install = &on
-		return cfg
-	}
+	newCfg := func() *AppConfig { return NewDefaultAppConfig("/base") }
 
 	tests := []struct {
 		name      string
@@ -53,17 +46,14 @@ func TestApplyEnv(t *testing.T) {
 			},
 		},
 		{
-			name:      "bad pointer bools keep the file's values",
+			name:      "bad pointer bools stay unset",
 			env:       map[string]string{"ROUTER_HISTORY_ENABLED": "yes", "ROUTER_REPLAY_ENABLED": "yes", "STORAGE_INSTALL": "yes"},
 			wantNames: "ROUTER_HISTORY_ENABLED, ROUTER_REPLAY_ENABLED, STORAGE_INSTALL",
 			secrets:   []string{"yes"},
 			check: func(t *testing.T, cfg *AppConfig) {
-				require.NotNil(t, cfg.History.Enabled)
-				require.NotNil(t, cfg.Replay.Enabled)
-				require.NotNil(t, cfg.Storage.Install)
-				assert.True(t, *cfg.History.Enabled)
-				assert.True(t, *cfg.Replay.Enabled)
-				assert.True(t, *cfg.Storage.Install)
+				assert.Nil(t, cfg.History.Enabled)
+				assert.Nil(t, cfg.Replay.Enabled)
+				assert.Nil(t, cfg.Storage.Install)
 			},
 		},
 		{
@@ -93,6 +83,45 @@ func TestApplyEnv(t *testing.T) {
 				}
 			}
 			tt.check(t, cfg)
+		})
+	}
+}
+
+func TestApplyEnvTo(t *testing.T) {
+	t.Setenv("REDIS_DB", "abc")
+	t.Setenv("REDIS_TLS", "maybe")
+	t.Setenv("REDIS_HOST", "h")
+
+	cfg := &RedisConfig{DB: 3}
+	err := ApplyEnvTo(cfg)
+	require.ErrorIs(t, err, ErrInvalidEnv)
+	assert.Contains(t, err.Error(), "REDIS_DB, REDIS_TLS")
+	assert.NotContains(t, err.Error(), "abc")
+	assert.NotContains(t, err.Error(), "maybe")
+	assert.Equal(t, 3, cfg.DB)
+	assert.Equal(t, "h", cfg.Host)
+}
+
+func TestRedisAddressWithEnv(t *testing.T) {
+	tests := []struct {
+		name string
+		env  map[string]string
+		cfg  RedisConfig
+		want string
+	}{
+		{name: "file port survives an unset variable", cfg: RedisConfig{Host: "h", Port: "6380"}, want: "h:6380"},
+		{name: "default port when none is set", cfg: RedisConfig{Host: "h"}, want: "h:6379"},
+		{name: "env port wins over the file", env: map[string]string{"REDIS_PORT": "7000"}, cfg: RedisConfig{Host: "h", Port: "6380"}, want: "h:7000"},
+		{name: "address is used without a host", cfg: RedisConfig{Address: "a:1"}, want: "a:1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for k, v := range tt.env {
+				t.Setenv(k, v)
+			}
+			cfg := tt.cfg
+			require.NoError(t, ApplyEnvTo(&cfg))
+			assert.Equal(t, tt.want, cfg.GetAddress())
 		})
 	}
 }

@@ -272,7 +272,7 @@ type RedisConfig struct {
 	// host:port address. When Host is set via env, Address is built from Host:Port.
 	Address  string `yaml:"address"`
 	Host     string `yaml:"host" env:"REDIS_HOST"`
-	Port     string `yaml:"port" env:"REDIS_PORT" envDefault:"6379"`
+	Port     string `yaml:"port" env:"REDIS_PORT"`
 	Username string `yaml:"username" env:"REDIS_USERNAME"`
 	Password string `yaml:"password" env:"REDIS_PASSWORD"`
 	DB       int    `yaml:"db" env:"REDIS_DB"`
@@ -282,7 +282,11 @@ type RedisConfig struct {
 // GetAddress returns the Redis address. If Host is set, it takes precedence over Address.
 func (r *RedisConfig) GetAddress() string {
 	if r.Host != "" {
-		return r.Host + ":" + r.Port
+		port := r.Port
+		if port == "" {
+			port = "6379"
+		}
+		return r.Host + ":" + port
 	}
 	return r.Address
 }

@@ -382,7 +382,7 @@ func loadAppConfig(baseDir string) *config.AppConfig {
 	data, err := os.ReadFile(appConfigPath)
 	if err != nil {
 		// File doesn't exist or can't be read - use defaults
-		return defaultAppConfig(baseDir, appConfigPath)
+		return defaultAppConfig(baseDir, "APP_UPSTREAM_ALLOW_HOSTS")
 	}
 
 	cfg, err := config.NewAppConfigFromBytes(data, baseDir)
@@ -399,13 +399,13 @@ func loadAppConfig(baseDir string) *config.AppConfig {
 	return cfg
 }
 
-func defaultAppConfig(baseDir, appConfigPath string) *config.AppConfig {
+func defaultAppConfig(baseDir, source string) *config.AppConfig {
 	cfg := config.NewDefaultAppConfig(baseDir)
 	if err := config.ApplyEnv(cfg); err != nil {
 		slog.Error("Failed to parse env", "error", err)
 	}
 	if err := cfg.Upstream.Validate(); err != nil {
-		panic(fmt.Errorf("%s: %w", appConfigPath, err))
+		panic(fmt.Errorf("%s: %w", source, err))
 	}
 	cfg.ClearDisabledURLs()
 	return cfg
