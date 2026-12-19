@@ -9,6 +9,37 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestAppConfig_ClearDisabledURLs(t *testing.T) {
+	off, on := false, true
+	tests := []struct {
+		name       string
+		history    *AppHistoryConfig
+		replay     *AppReplayConfig
+		wantHist   string
+		wantReplay string
+	}{
+		{"nothing switched off", &AppHistoryConfig{URL: "/h"}, &AppReplayConfig{URL: "/r"}, "/h", "/r"},
+		{"history disableURL", &AppHistoryConfig{URL: "/h", DisableURL: true}, &AppReplayConfig{URL: "/r"}, "", "/r"},
+		{"replay disableURL", &AppHistoryConfig{URL: "/h"}, &AppReplayConfig{URL: "/r", DisableURL: true}, "/h", ""},
+		{"history enabled false", &AppHistoryConfig{URL: "/h", Enabled: &off}, &AppReplayConfig{URL: "/r"}, "", "/r"},
+		{"replay enabled false", &AppHistoryConfig{URL: "/h"}, &AppReplayConfig{URL: "/r", Enabled: &off}, "/h", ""},
+		{"disableURL wins over enabled true", &AppHistoryConfig{URL: "/h", Enabled: &on, DisableURL: true}, &AppReplayConfig{URL: "/r", Enabled: &on, DisableURL: true}, "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := &AppConfig{History: tt.history, Replay: tt.replay}
+			cfg.ClearDisabledURLs()
+			assert2.Equal(t, tt.wantHist, cfg.History.URL)
+			assert2.Equal(t, tt.wantReplay, cfg.Replay.URL)
+		})
+	}
+
+	t.Run("no history or replay block", func(t *testing.T) {
+		cfg := &AppConfig{}
+		assert2.NotPanics(t, cfg.ClearDisabledURLs)
+	})
+}
+
 func TestNewDefaultAppConfig(t *testing.T) {
 	assert := assert2.New(t)
 
@@ -281,6 +312,35 @@ editor:
 				cfg, err := NewAppConfigFromBytes(tt.yml, "/base")
 				assert.NoError(err)
 				assert.Equal(tt.want, cfg.Upstream.AllowPrivate)
+			})
+		}
+	})
+
+	t.Run("history and replay disableURL and their env vars", func(t *testing.T) {
+		tests := []struct {
+			name       string
+			yml        []byte
+			env        map[string]string
+			wantHist   string
+			wantReplay string
+		}{
+			{"neither", []byte("title: x\n"), nil, "/.history", "/.replay"},
+			{"history env", []byte("title: x\n"), map[string]string{"ROUTER_HISTORY_DISABLE_URL": "true"}, "", "/.replay"},
+			{"replay env", []byte("title: x\n"), map[string]string{"ROUTER_REPLAY_DISABLE_URL": "true"}, "/.history", ""},
+			{"file with a custom url", []byte("history:\n  url: /h\n  disableURL: true\nreplay:\n  url: /r\n  disableURL: true\n"), nil, "", ""},
+			{"env wins over file false", []byte("history:\n  disableURL: false\n"), map[string]string{"ROUTER_HISTORY_DISABLE_URL": "true"}, "", "/.replay"},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				for k, v := range tt.env {
+					t.Setenv(k, v)
+				}
+				cfg, err := NewAppConfigFromBytes(tt.yml, "/base")
+				assert.NoError(err)
+				assert.Equal(tt.wantHist, cfg.History.URL)
+				assert.Equal(tt.wantReplay, cfg.Replay.URL)
+				assert.Nil(cfg.History.Enabled)
+				assert.Nil(cfg.Replay.Enabled)
 			})
 		}
 	})

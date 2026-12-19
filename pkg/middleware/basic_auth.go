@@ -40,8 +40,7 @@ func authorized(cfg *config.BasicAuthConfig, r *http.Request) bool {
 	return subtle.ConstantTimeCompare([]byte(pass), []byte(cfg.Password)) == 1
 }
 
-// hashSecret matches the lambdas' org.HashSecret so a hash minted by the control
-// plane verifies here.
+// hashSecret matches the control plane's hash, so a hash it mints verifies here.
 func hashSecret(s string) string {
 	sum := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(sum[:])

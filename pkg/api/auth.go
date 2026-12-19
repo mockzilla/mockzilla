@@ -7,7 +7,7 @@ import (
 )
 
 // uiAuth is the HTTP Basic Auth middleware applied to the API Explorer UI route
-// groups (home, .services, .history, .replay, .config). It gates only the
+// groups (home, .services, .history, .replay). It gates only the
 // explorer, never the mock API mounts, and is a passthrough when no credentials
 // are configured.
 func uiAuth(router *Router) func(http.Handler) http.Handler {

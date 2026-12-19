@@ -576,6 +576,41 @@ func TestBuildSetupBindsListenerBeforeServing(t *testing.T) {
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 }
 
+func TestBuildSetupHidesDisabledURLs(t *testing.T) {
+	spec := "openapi: 3.0.0\ninfo:\n  title: t\n  version: \"1\"\npaths: {}\n"
+
+	t.Run("Env switches with no app.yml", func(t *testing.T) {
+		dir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "openapi.yml"), []byte(spec), 0o644))
+		t.Setenv("ROUTER_HISTORY_DISABLE_URL", "true")
+		t.Setenv("ROUTER_REPLAY_ENABLED", "false")
+
+		setup, err := BuildSetup([]string{dir, "--port", "0"})
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = setup.listener.Close() })
+
+		assert.Empty(t, setup.AppCfg.History.URL)
+		assert.Empty(t, setup.AppCfg.Replay.URL)
+	})
+
+	t.Run("A bad value in another env var leaves the switches applied", func(t *testing.T) {
+		dir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "openapi.yml"), []byte(spec), 0o644))
+		t.Setenv("ROUTER_HISTORY_ENABLED", "yes")
+		t.Setenv("ROUTER_HISTORY_DISABLE_URL", "true")
+		t.Setenv("ROUTER_REPLAY_DISABLE_URL", "true")
+		t.Setenv("MOCKZILLA_BASIC_AUTH_USER", "admin")
+
+		setup, err := BuildSetup([]string{dir, "--port", "0"})
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = setup.listener.Close() })
+
+		assert.Empty(t, setup.AppCfg.History.URL)
+		assert.Empty(t, setup.AppCfg.Replay.URL)
+		assert.Equal(t, "admin", setup.AppCfg.BasicAuth.User)
+	})
+}
+
 func TestBuildSetupRefusesBadAllowHosts(t *testing.T) {
 	spec := "openapi: 3.0.0\ninfo:\n  title: t\n  version: \"1\"\npaths: {}\n"
 

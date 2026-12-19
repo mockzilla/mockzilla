@@ -16,6 +16,7 @@ import (
 	"github.com/mockzilla/mockzilla/v2/pkg/db"
 	"github.com/mockzilla/mockzilla/v2/pkg/middleware"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // latestHistoryEntry returns the newest full history entry, or nil when empty.
@@ -1195,6 +1196,39 @@ func TestRouter_RegisterService_HistoryDisablePushdown(t *testing.T) {
 	})
 }
 
+func TestRouter_DisableURL(t *testing.T) {
+	cfg := config.NewDefaultAppConfig(t.TempDir())
+	cfg.History.DisableURL = true
+	cfg.Replay.DisableURL = true
+	cfg.ClearDisabledURLs()
+	router := NewRouter(WithConfigOption(cfg))
+	require.NoError(t, CreateHistoryRoutes(router))
+	require.NoError(t, CreateReplayRoutes(router))
+
+	service := &mockService{
+		name:   "svc",
+		config: config.NewServiceConfig(),
+		routes: func(r chi.Router) {
+			r.Get("/ping", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("pong")) })
+		},
+	}
+	registerTestService(router, service)
+
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/svc/ping", nil))
+	waitForAsync()
+	require.Equal(t, http.StatusOK, w.Code)
+
+	assert.NotNil(t, latestHistoryEntry(router.GetDB("svc")), "the request is still recorded")
+	assert.True(t, router.GetServices()["svc"].Config.ReplayEnabled())
+
+	for _, path := range []string{config.DefaultHistoryURL + "?service=svc", config.DefaultReplayURL} {
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		assert.Equal(t, http.StatusNotFound, w.Code, path)
+	}
+}
+
 func TestLoadAppConfig(t *testing.T) {
 	t.Run("loads config from file", func(t *testing.T) {
 		tmpDir := t.TempDir()
@@ -1224,6 +1258,29 @@ history:
 		assert.Equal(t, "API Explorer", cfg.Title)
 		assert.Equal(t, 2200, cfg.Port)
 		assert.Equal(t, config.DefaultHistoryDuration, cfg.History.Duration)
+	})
+
+	t.Run("env switches clear the URLs when file missing", func(t *testing.T) {
+		t.Setenv("ROUTER_HISTORY_DISABLE_URL", "true")
+		t.Setenv("ROUTER_REPLAY_ENABLED", "false")
+
+		cfg := loadAppConfig(t.TempDir())
+
+		assert.Empty(t, cfg.History.URL)
+		assert.Empty(t, cfg.Replay.URL)
+	})
+
+	t.Run("env switch beats the file", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		dataDir := tmpDir + "/resources/data"
+		require.NoError(t, os.MkdirAll(dataDir, 0755))
+		require.NoError(t, os.WriteFile(dataDir+"/app.yml", []byte("replay:\n  url: /r\n  disableURL: false\n"), 0644))
+		t.Setenv("ROUTER_REPLAY_DISABLE_URL", "true")
+
+		cfg := loadAppConfig(tmpDir)
+
+		assert.Equal(t, config.DefaultHistoryURL, cfg.History.URL)
+		assert.Empty(t, cfg.Replay.URL)
 	})
 
 	t.Run("uses defaults on invalid yaml", func(t *testing.T) {

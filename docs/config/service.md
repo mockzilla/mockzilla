@@ -72,7 +72,7 @@ history:
     - X-Api-Key
 ```
 
-When enabled (default), incoming requests and their responses are recorded in the service's history table. This data is available via the DB Explorer UI or the history API.
+When enabled (default), incoming requests and their responses are recorded in the service's history table. This data is available via the DB Explorer UI or the history API, unless the [app configuration](app.md) hides them with `history.disableURL`.
 
 **Duration:** `duration` sets how long entries are kept before expiring. When unset, the service inherits the app-level `history.duration` (see [App Configuration](app.md)).
 
@@ -133,7 +133,7 @@ endpoints:
 cache:
   requests: true  # Cache GET request responses
 
-# Replay (record / playback) — see replay.md for full options
+# Replay (record / playback): see replay.md for full options
 replay:
   duration: 24h
   auto-replay: false

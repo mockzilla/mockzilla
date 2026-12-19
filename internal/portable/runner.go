@@ -122,9 +122,7 @@ func BuildSetup(args []string) (*Setup, error) {
 			return nil, err
 		}
 	}
-	if appCfg.History != nil && appCfg.History.Enabled != nil && !*appCfg.History.Enabled {
-		appCfg.History.URL = ""
-	}
+	appCfg.ClearDisabledURLs()
 
 	// --port flag wins. -1 = unset; 0 = let the kernel pick.
 	if fl.port >= 0 {

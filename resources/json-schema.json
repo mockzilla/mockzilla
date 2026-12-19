@@ -42,13 +42,18 @@
           "properties": {
             "enabled": {
               "type": "boolean",
-              "description": "Enable history API and UI tab.",
+              "description": "Record history and serve its API and UI tab.",
               "default": true
             },
             "url": {
               "type": "string",
               "description": "URL prefix for history API endpoints.",
               "default": "/.history"
+            },
+            "disableURL": {
+              "type": "boolean",
+              "description": "Hide the history API and UI tab, and keep recording.",
+              "default": false
             },
             "duration": {
               "type": "string",
@@ -63,13 +68,18 @@
           "properties": {
             "enabled": {
               "type": "boolean",
-              "description": "Enable the replay explorer API and UI tab.",
+              "description": "Record and serve replays, and serve the replay explorer API and UI tab.",
               "default": true
             },
             "url": {
               "type": "string",
               "description": "URL prefix for the replay explorer API.",
               "default": "/.replay"
+            },
+            "disableURL": {
+              "type": "boolean",
+              "description": "Hide the replay explorer API and UI tab, and keep recording and serving replays.",
+              "default": false
             },
             "duration": {
               "type": "string",
