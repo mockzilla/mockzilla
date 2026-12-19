@@ -217,7 +217,7 @@ With `APP_UPSTREAM_ALLOW_HOSTS` set to a comma-separated list (spaces around com
 
 Environment variables override file values. Boolean variables take `true` or `false`.
 
-If a variable has a value that cannot be parsed, the engine logs an error naming the field and ignores that variable. The rest of `app.yml` and the other variables still apply.
+If a variable has a value that cannot be parsed, the engine logs an error naming the variable, without its value, and ignores it. The rest of `app.yml` and the other variables still apply.
 
 | Variable | Overrides |
 |----------|-----------|
