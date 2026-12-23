@@ -15,6 +15,46 @@ import (
 	assert2 "github.com/stretchr/testify/assert"
 )
 
+func TestApplyUpstreamOverride(t *testing.T) {
+	headers := map[string]string{"x-api-key": "configured"}
+	for name, tc := range map[string]struct {
+		configured, header string
+		keeps              bool
+	}{
+		"same host":                 {"https://api.example.com", "https://api.example.com/v2", true},
+		"same host in capitals":     {"https://api.example.com", "https://API.example.com", true},
+		"http to https":             {"http://api.example.com", "https://api.example.com", true},
+		"https to http":             {"https://api.example.com", "http://api.example.com", false},
+		"another host":              {"https://api.example.com", "https://example.org", false},
+		"another port":              {"https://api.example.com", "https://api.example.com:8443", false},
+		"a subdomain":               {"https://example.com", "https://api.example.com", false},
+		"the host as a user name":   {"https://api.example.com", "https://api.example.com@example.org", false},
+		"the host as a path":        {"https://api.example.com", "https://example.org/api.example.com", false},
+		"no scheme":                 {"https://api.example.com", "api.example.com", false},
+		"a letter that folds to s":  {"https://api.stripe.example", "https://api.\u017ftripe.example", false},
+		"a letter that folds to k":  {"https://api.k.example", "https://api.\u212a.example", false},
+		"no host in either":         {"api.example.com", "http://", false},
+		"a URL that does not parse": {"https://api.example.com", "https://api.example.com\\@example.org", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert := assert2.New(t)
+			cfg := &config.UpstreamConfig{URL: tc.configured, Headers: headers}
+			req := httptest.NewRequest(http.MethodGet, "/test/foo", nil)
+			req = req.WithContext(context.WithValue(req.Context(), upstreamOverrideKey, &upstreamOverride{url: tc.header}))
+
+			got := applyUpstreamOverride(req, cfg)
+
+			assert.Equal(tc.header, got.URL)
+			if tc.keeps {
+				assert.Equal(headers, got.Headers)
+			} else {
+				assert.Empty(got.Headers)
+			}
+			assert.Equal(headers, cfg.Headers)
+		})
+	}
+}
+
 func TestCreateUpstreamRequestMiddleware(t *testing.T) {
 	assert := assert2.New(t)
 
@@ -861,6 +901,7 @@ func TestUpstreamURLHeader(t *testing.T) {
 	run := func(svc *config.ServiceConfig, header *string) string {
 		params := newLocalUpstreamParams(svc)
 		req := httptest.NewRequest(http.MethodGet, "/test/foo", nil)
+		req.Header.Set("X-Api-Key", "caller")
 		if header != nil {
 			req.Header.Set("X-Mockzilla-Upstream-Url", *header)
 		}
@@ -941,6 +982,37 @@ func TestUpstreamURLHeader(t *testing.T) {
 		assert.Equal("generated", run(svc, str("")))
 		assert.Equal(0, hits)
 		assert.Equal(srv.URL, svc.Endpoints["/foo"][http.MethodGet].Upstream.URL)
+	})
+
+	t.Run("configured headers go to the configured host only", func(t *testing.T) {
+		var received *http.Request
+		record := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			received = r
+			_, _ = w.Write([]byte("upstream"))
+		})
+		configured, other := httptest.NewServer(record), httptest.NewServer(record)
+		defer configured.Close()
+		defer other.Close()
+
+		upstream := &config.UpstreamConfig{URL: configured.URL + "/v1", Headers: map[string]string{"x-api-key": "configured"}}
+		for _, svc := range []*config.ServiceConfig{
+			{Name: "test", BehaviorConfig: config.BehaviorConfig{Upstream: upstream}},
+			{Name: "test", Endpoints: map[string]map[string]*config.EndpointConfig{
+				"/foo": {http.MethodGet: {BehaviorConfig: config.BehaviorConfig{Upstream: upstream}}},
+			}},
+		} {
+			assert.Equal("upstream", run(svc, str(other.URL)))
+			assert.Equal("/foo", received.URL.Path)
+			assert.Equal([]string{"caller"}, received.Header.Values("X-Api-Key"))
+
+			assert.Equal("upstream", run(svc, str(configured.URL+"/v2")))
+			assert.Equal("/v2/foo", received.URL.Path)
+			assert.Equal("configured", received.Header.Get("X-Api-Key"))
+
+			assert.Equal("upstream", run(svc, nil))
+			assert.Equal("/v1/foo", received.URL.Path)
+			assert.Equal("configured", received.Header.Get("X-Api-Key"))
+		}
 	})
 }
 

@@ -169,7 +169,9 @@ See [Service Config - Fail-On](config/service.md#fail-on) for details.
 is the matched endpoint's `upstream` if it has one, else the service-level `upstream`.
 
 - Non-empty header, upstream configured: the header's URL replaces that upstream's URL for this request only.
-  The rest of its settings (timeout, headers, `fail-on`) stay. This works for endpoint-level upstreams too.
+  Its timeout and `fail-on` stay. Its `headers` are sent only when the new URL has the same host and port as the
+  configured one, written the same way, and does not go from https to http. For another host, send the headers with
+  the request. The UI does not forward `Authorization`. This works for endpoint-level upstreams too.
 - Non-empty header, no upstream configured: ignored, as if the header were absent.
 - Empty header: upstream is off for this request.
 
