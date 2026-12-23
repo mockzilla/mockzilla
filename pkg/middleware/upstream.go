@@ -40,6 +40,8 @@ func applyUpstreamOverride(req *http.Request, cfg *config.UpstreamConfig) *confi
 
 const stickySourceTable = "sticky_source"
 
+const maxUpstreamRedirects = 10
+
 // GetUpstreamError returns the upstream error string stored in the request context, if any.
 func GetUpstreamError(req *http.Request) string {
 	if v, ok := req.Context().Value(upstreamErrorKey).(string); ok {
@@ -186,8 +188,9 @@ func getUpstreamResponse(log *slog.Logger, svcCfg *config.ServiceConfig, cfg *co
 	}
 
 	client := http.Client{
-		Timeout:   timeout,
-		Transport: params.transport(),
+		Timeout:       timeout,
+		Transport:     params.transport(),
+		CheckRedirect: dropHeadersOffHost(cfg.Headers),
 	}
 
 	history := params.DB().History()
@@ -286,6 +289,26 @@ func getUpstreamResponse(log *slog.Logger, svcCfg *config.ServiceConfig, cfg *co
 		ContentType: contentType,
 		StatusCode:  statusCode,
 	}, nil
+}
+
+// dropHeadersOffHost follows redirects like net/http, but sends headers only to the first request's host,
+// and not over http when that request used https.
+func dropHeadersOffHost(headers map[string]string) func(*http.Request, []*http.Request) error {
+	return func(req *http.Request, via []*http.Request) error {
+		if len(via) >= maxUpstreamRedirects {
+			return errTooManyUpstreamRedirects
+		}
+		first := via[0].URL
+		isDowngrade := first.Scheme == "https" && req.URL.Scheme != "https"
+		if strings.EqualFold(req.URL.Host, first.Host) && !isDowngrade {
+			return nil
+		}
+
+		for name := range headers {
+			req.Header.Del(name)
+		}
+		return nil
+	}
 }
 
 // upstreamHistoryHeaders snapshots an upstream response's headers for the

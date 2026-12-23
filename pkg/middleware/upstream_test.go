@@ -967,6 +967,90 @@ func TestGetUpstreamError(t *testing.T) {
 	})
 }
 
+func TestDropHeadersOffHost(t *testing.T) {
+	assert := assert2.New(t)
+
+	fallback := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("generated"))
+	})
+	run := func(upstreamURL string) string {
+		params := newLocalUpstreamParams(&config.ServiceConfig{
+			Name: "test",
+			BehaviorConfig: config.BehaviorConfig{Upstream: &config.UpstreamConfig{
+				URL:     upstreamURL,
+				Headers: map[string]string{"Authorization": "Bearer configured", "x-api-key": "configured"},
+			}},
+		})
+		req := httptest.NewRequest(http.MethodGet, "/test/start", nil)
+		req.Header.Set("X-Caller", "caller")
+		w := NewBufferedResponseWriter()
+		CreateUpstreamRequestMiddleware(params)(fallback).ServeHTTP(w, req)
+		waitForAsync()
+		return string(w.buf)
+	}
+
+	t.Run("a redirect to another host does not get the configured headers", func(t *testing.T) {
+		var received http.Header
+		other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			received = r.Header.Clone()
+			_, _ = w.Write([]byte("other host"))
+		}))
+		defer other.Close()
+		upstream := httptest.NewServer(http.RedirectHandler(other.URL+"/end", http.StatusTemporaryRedirect))
+		defer upstream.Close()
+
+		assert.Equal("other host", run(upstream.URL))
+		assert.Empty(received.Values("Authorization"))
+		assert.Empty(received.Values("X-Api-Key"))
+		assert.Equal("caller", received.Get("X-Caller"))
+	})
+
+	t.Run("a redirect on the same host keeps them", func(t *testing.T) {
+		var received http.Header
+		mux := http.NewServeMux()
+		mux.Handle("/start", http.RedirectHandler("/end", http.StatusTemporaryRedirect))
+		mux.HandleFunc("/end", func(w http.ResponseWriter, r *http.Request) {
+			received = r.Header.Clone()
+			_, _ = w.Write([]byte("same host"))
+		})
+		upstream := httptest.NewServer(mux)
+		defer upstream.Close()
+
+		assert.Equal("same host", run(upstream.URL))
+		assert.Equal("Bearer configured", received.Get("Authorization"))
+		assert.Equal("configured", received.Get("X-Api-Key"))
+	})
+
+	t.Run("a redirect on the same host keeps them only while it stays as safe", func(t *testing.T) {
+		for _, tc := range []struct{ from, to, want string }{
+			{"https", "http", ""},
+			{"http", "https", "configured"},
+			{"https", "https", "configured"},
+		} {
+			first := httptest.NewRequest(http.MethodGet, tc.from+"://api.example.com/start", nil)
+			next := httptest.NewRequest(http.MethodGet, tc.to+"://api.example.com/end", nil)
+			next.Header.Set("X-Api-Key", "configured")
+
+			err := dropHeadersOffHost(map[string]string{"x-api-key": "configured"})(next, []*http.Request{first})
+
+			assert.NoError(err)
+			assert.Equal(tc.want, next.Header.Get("X-Api-Key"), "%s to %s", tc.from, tc.to)
+		}
+	})
+
+	t.Run("a redirect loop stops and falls back to the generator", func(t *testing.T) {
+		hits := 0
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			hits++
+			http.Redirect(w, r, "/again", http.StatusFound)
+		}))
+		defer upstream.Close()
+
+		assert.Equal("generated", run(upstream.URL))
+		assert.Equal(maxUpstreamRedirects, hits)
+	})
+}
+
 func TestUpstreamHistorySourceHeader(t *testing.T) {
 	assert := assert2.New(t)
 

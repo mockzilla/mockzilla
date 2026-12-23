@@ -12,6 +12,7 @@ import (
 
 	"github.com/mockzilla/mockzilla/v2/internal/files"
 	"github.com/mockzilla/mockzilla/v2/pkg/config"
+	"github.com/mockzilla/mockzilla/v2/pkg/pack"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -398,6 +399,73 @@ func TestResolveDir_ServicesRoot(t *testing.T) {
 	assert.Contains(t, byName, "spoonacular")
 	assert.Contains(t, byName, "static-only")
 	assert.Equal(t, petsDir, byName["petstore"].ConfigDir)
+}
+
+func TestServiceFromManifestEntry(t *testing.T) {
+	root := t.TempDir()
+	pkgDir := filepath.Join(root, "package")
+	for _, dir := range []string{filepath.Join(pkgDir, "services", "pets"), filepath.Join(root, "outside")} {
+		require.NoError(t, os.MkdirAll(dir, 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "openapi.yml"), []byte("openapi: 3.0.0"), 0o644))
+	}
+
+	refused := map[string]pack.ServiceEntry{
+		"spec outside": {Mode: pack.ModeSpec, Files: pack.ServiceFiles{Spec: "../outside/openapi.yml"}},
+		"spec outside after going down": {
+			Mode: pack.ModeSpec, Files: pack.ServiceFiles{Spec: "services/../../outside/openapi.yml"},
+		},
+		"dir outside with a spec inside": {
+			Mode: pack.ModeSpec, Dir: "../outside", Files: pack.ServiceFiles{Spec: "services/pets/openapi.yml"},
+		},
+		"dir outside": {Mode: pack.ModeMerge, Dir: "../outside"},
+	}
+	for name, entry := range refused {
+		t.Run(name+" is refused", func(t *testing.T) {
+			_, err := serviceFromManifestEntry(pkgDir, entry)
+			require.ErrorIs(t, err, errOutsideFolder)
+		})
+	}
+
+	t.Run("paths inside the package resolve", func(t *testing.T) {
+		svc, err := serviceFromManifestEntry(pkgDir, pack.ServiceEntry{
+			Name: "pets", Mode: pack.ModeSpec, Dir: "services/pets",
+			Files: pack.ServiceFiles{Spec: "services/pets/openapi.yml"},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, filepath.Join(pkgDir, "services", "pets"), svc.ConfigDir)
+		assert.FileExists(t, svc.SpecPath)
+	})
+
+	t.Run("an empty dir is the package root", func(t *testing.T) {
+		svc, err := serviceFromManifestEntry(pkgDir, pack.ServiceEntry{
+			Mode: pack.ModeSpec, Files: pack.ServiceFiles{Spec: "services/pets/openapi.yml"},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, pkgDir, svc.ConfigDir)
+	})
+}
+
+func TestWriteTempSpec(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	specs := filepath.Join(tmp, "mockzilla-portable", "specs")
+
+	t.Run("a name that leads out of the folder is refused", func(t *testing.T) {
+		_, err := writeTempSpec("../../escaped", []byte("openapi: 3.0.0"))
+		require.ErrorIs(t, err, errOutsideFolder)
+		assert.NoFileExists(t, filepath.Join(tmp, "escaped.yml"))
+	})
+
+	t.Run("other names are written to the folder", func(t *testing.T) {
+		for name, file := range map[string]string{
+			"petstore": "petstore.yml", "": ".yml", "/rooted": "rooted.yml", "v1..2": "v1..2.yml",
+		} {
+			path, err := writeTempSpec(name, []byte("openapi: 3.0.0"))
+			require.NoError(t, err, name)
+			assert.Equal(t, filepath.Join(specs, file), path)
+			assert.FileExists(t, path)
+		}
+	})
 }
 
 func TestIsPortableMode(t *testing.T) {

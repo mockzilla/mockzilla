@@ -192,6 +192,9 @@ func buildEndpointList(srcDir, dir string, hasStatic bool) ([]EndpointEntry, err
 	for _, route := range routes {
 		var fileRel string
 		if route.SourceFile != "" {
+			if strings.HasPrefix(filepath.Base(route.SourceFile), ".") {
+				continue
+			}
 			rel, err := filepath.Rel(srcDir, route.SourceFile)
 			if err != nil {
 				return nil, fmt.Errorf("relative path for %s: %w", route.SourceFile, err)

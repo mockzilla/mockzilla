@@ -315,6 +315,7 @@ upstream:
 ```
 
 When configured, requests are proxied to the upstream server.
+If it redirects to another host, or from https to http, `headers` are not sent there.
 If the upstream fails (timeout, network error, or error status), Mockzilla falls back to generating mock responses.
 
 ### Per-Endpoint Upstream

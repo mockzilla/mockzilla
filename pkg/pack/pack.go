@@ -10,9 +10,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
+
+var remoteUserInfo = regexp.MustCompile(`://[^/]*@`)
 
 // Options carry the user-supplied knobs for Pack. All fields are
 // optional; Pack picks sensible defaults when they're empty.
@@ -51,8 +55,10 @@ type Options struct {
 // The resulting archive contains:
 //   - `.mockzilla.json` (manifest, first entry)
 //   - the srcDir tree (services/, app.yml, etc.) with noise dirs
-//     (.git, node_modules, vendor, dotted/underscore-prefixed)
-//     filtered out
+//     (.git, node_modules, vendor, dotted/underscore-prefixed) and
+//     dotfiles (.env and the like) filtered out
+//
+// A symlink to a dotfile, or to a file outside srcDir, is an error.
 func Pack(srcDir, outPath string, opts Options) error {
 	services, err := Discover(srcDir)
 	if err != nil {
@@ -126,8 +132,18 @@ func writeArchive(w io.Writer, manifest *Manifest, srcDir string) error {
 
 // walkAndPack walks srcDir and writes each file as a tar entry,
 // skipping noise dirs (.git, node_modules, dotted/underscore prefixes)
-// and the manifest itself if it somehow exists at the root.
+// and dotfiles, the already written manifest included.
 func walkAndPack(tw *tar.Writer, srcDir string) error {
+	dir, err := resolveDir(srcDir)
+	if err != nil {
+		return fmt.Errorf("opening %s: %w", srcDir, err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return fmt.Errorf("opening %s: %w", srcDir, err)
+	}
+	defer func() { _ = root.Close() }()
+
 	return filepath.Walk(srcDir, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
@@ -148,16 +164,52 @@ func walkAndPack(tw *tar.Writer, srcDir string) error {
 			return nil
 		}
 
-		// Avoid clobbering the manifest entry we already wrote.
-		if rel == ManifestFilename {
+		if strings.HasPrefix(info.Name(), ".") {
 			return nil
 		}
 
-		data, err := os.ReadFile(path)
+		target, err := resolveInside(dir, rel)
+		if err != nil {
+			return fmt.Errorf("reading %s: %w", path, err)
+		}
+		if isDotted(target) {
+			return fmt.Errorf("reading %s, a link to %s: %w", path, target, errLinkHidden)
+		}
+
+		data, err := root.ReadFile(target)
 		if err != nil {
 			return fmt.Errorf("reading %s: %w", path, err)
 		}
 		return writeTarFile(tw, rel, data, info.ModTime())
+	})
+}
+
+// resolveDir returns the absolute path of dir with every symlink followed.
+func resolveDir(dir string) (string, error) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(abs)
+}
+
+// resolveInside follows the symlinks of rel, a path in dir, and returns where it ends relative to dir.
+func resolveInside(dir, rel string) (string, error) {
+	target, err := filepath.EvalSymlinks(filepath.Join(dir, rel))
+	if err != nil {
+		return "", err
+	}
+	target, err = filepath.Rel(dir, target)
+	if err != nil || !filepath.IsLocal(target) {
+		return "", errLinkOutside
+	}
+	return target, nil
+}
+
+// isDotted reports a path with a dotfile or a dotted directory in it.
+func isDotted(rel string) bool {
+	return slices.ContainsFunc(strings.Split(filepath.ToSlash(rel), "/"), func(name string) bool {
+		return strings.HasPrefix(name, ".")
 	})
 }
 
@@ -206,7 +258,7 @@ func detectGitSource(srcDir string) *Source {
 	}
 	src := &Source{Type: "git"}
 	if v, ok := runGit(srcDir, "remote", "get-url", "origin"); ok {
-		src.Remote = v
+		src.Remote = remoteUserInfo.ReplaceAllString(v, "://")
 	}
 	if v, ok := runGit(srcDir, "symbolic-ref", "HEAD"); ok {
 		src.Ref = v

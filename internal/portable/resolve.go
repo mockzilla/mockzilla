@@ -409,16 +409,17 @@ func resolveFromManifest(dir string) ([]Service, error) {
 // synthesize or merge it (the manifest declaration gives us name and
 // mode upfront so the runtime trusts them rather than re-inferring).
 func serviceFromManifestEntry(archiveDir string, entry pack.ServiceEntry) (Service, error) {
-	svcDir := archiveDir
-	if entry.Dir != "" {
-		svcDir = filepath.Join(archiveDir, filepath.FromSlash(entry.Dir))
+	svcDir, err := joinInside(archiveDir, entry.Dir)
+	if err != nil {
+		return Service{}, err
 	}
+
 	if entry.Mode == pack.ModeSpec && entry.Files.Spec != "" {
-		return Service{
-			Name:      entry.Name,
-			SpecPath:  filepath.Join(archiveDir, filepath.FromSlash(entry.Files.Spec)),
-			ConfigDir: svcDir,
-		}, nil
+		specPath, err := joinInside(archiveDir, entry.Files.Spec)
+		if err != nil {
+			return Service{}, err
+		}
+		return Service{Name: entry.Name, SpecPath: specPath, ConfigDir: svcDir}, nil
 	}
 
 	// Static / merge modes need a synthesized or overlaid spec.
@@ -434,14 +435,27 @@ func serviceFromManifestEntry(archiveDir string, entry pack.ServiceEntry) (Servi
 // cleaning these up; temp dirs are reclaimed by the OS.
 func writeTempSpec(name string, body []byte) (string, error) {
 	dir := filepath.Join(os.TempDir(), "mockzilla-portable", "specs")
+	path, err := joinInside(dir, name+".yml")
+	if err != nil {
+		return "", err
+	}
+
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
-	path := filepath.Join(dir, name+".yml")
 	if err := os.WriteFile(path, body, 0o644); err != nil {
 		return "", err
 	}
 	return path, nil
+}
+
+// joinInside joins a slash-separated name to dir and refuses one that leads out of it.
+func joinInside(dir, name string) (string, error) {
+	rel := filepath.Join(".", filepath.FromSlash(name))
+	if !filepath.IsLocal(rel) {
+		return "", fmt.Errorf("%w: %q", errOutsideFolder, name)
+	}
+	return filepath.Join(dir, rel), nil
 }
 
 // inferServiceName picks a name for a single-folder invocation. In order:
