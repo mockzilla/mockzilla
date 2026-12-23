@@ -29,15 +29,13 @@ jobs:
       tag: ${{ inputs.tag || github.event.workflow_run.head_branch }}
       commit: ${{ github.event.workflow_run.head_sha }}
 
-  publish:
+  build:
     needs: tag
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         series: [jammy, noble]
-    env:
-      KEY_FPR: 29299D7CBDE2A4857E0649A5753FC6BF27B4C2A7
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,7 +44,7 @@ jobs:
       - name: Install packaging tooling
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends devscripts debhelper dput
+          sudo apt-get install -y --no-install-recommends dpkg-dev debhelper
 
       - name: Determine version
         id: ver
@@ -93,6 +91,44 @@ jobs:
             -e "s/__DATE__/${DATE}/g" \
             "$BUILD/debian/changelog"
 
+      - name: Build source package
+        env:
+          PKGVER: ${{ steps.ver.outputs.pkgver }}
+        run: |
+          cd "/tmp/build/mockzilla-${PKGVER}"
+          dpkg-buildpackage -S -sa -us -uc -d
+          mkdir /tmp/source
+          find /tmp/build -maxdepth 1 -type f -exec mv -t /tmp/source {} +
+          ls -l /tmp/source
+
+      - name: Upload source package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: source-${{ matrix.series }}
+          path: /tmp/source
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        series: [jammy, noble]
+    env:
+      KEY_FPR: 29299D7CBDE2A4857E0649A5753FC6BF27B4C2A7
+    steps:
+      - name: Install signing and upload tooling
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends devscripts dput
+
+      - name: Download source package artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: source-${{ matrix.series }}
+          path: /tmp/source
+
       - name: Import GPG signing key
         env:
           GPG_KEY: ${{ secrets.LAUNCHPAD_GPG_KEY }}
@@ -103,27 +139,21 @@ jobs:
           printf '%s' "$GPG_KEY" | gpg --batch --import
           gpg --list-secret-keys "$KEY_FPR"
 
-      - name: Build and sign source package
+      - name: Sign source package
         env:
           GPG_PASS: ${{ secrets.LAUNCHPAD_GPG_PASS }}
-          PKGVER: ${{ steps.ver.outputs.pkgver }}
         run: |
-          BUILD="/tmp/build/mockzilla-${PKGVER}"
           PASSFILE=$(mktemp)
           chmod 600 "$PASSFILE"
           printf '%s' "$GPG_PASS" > "$PASSFILE"
-          cd "$BUILD"
-          dpkg-buildpackage -S -sa -us -uc -d
-          cd ..
+          cd /tmp/source
           debsign --re-sign \
             -p"gpg --batch --pinentry-mode loopback --passphrase-file $PASSFILE" \
             -k"$KEY_FPR" \
-            "mockzilla_${PKGVER}_source.changes"
+            mockzilla_*_source.changes
           rm -f "$PASSFILE"
 
       - name: Upload to PPA
-        env:
-          PKGVER: ${{ steps.ver.outputs.pkgver }}
         run: |
           cat > ~/.dput.cf <<'EOF'
           [mockzilla-ppa]
@@ -133,5 +163,5 @@ jobs:
           login = anonymous
           allow_unsigned_uploads = 0
           EOF
-          cd /tmp/build
-          dput mockzilla-ppa "mockzilla_${PKGVER}_source.changes"
+          cd /tmp/source
+          dput mockzilla-ppa mockzilla_*_source.changes

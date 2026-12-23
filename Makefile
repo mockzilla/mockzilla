@@ -203,6 +203,13 @@ docker-build-multiarch:
 		--tag $(IMAGE_NAME):$(VERSION) \
 		--push
 
+.PHONY: docker-build-multiarch-file
+docker-build-multiarch-file:
+	@docker buildx build \
+		--platform linux/arm64,linux/amd64 \
+		--no-cache . \
+		--output type=oci,dest=$(FILE)
+
 .PHONY: docker-push
 docker-push:
 	@docker push $(IMAGE_NAME):$(VERSION)
