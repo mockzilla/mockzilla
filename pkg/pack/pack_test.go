@@ -186,6 +186,74 @@ func TestPack_SkipsNoiseDirs(t *testing.T) {
 	}
 }
 
+func TestPack_SkipsDotfiles(t *testing.T) {
+	dir := t.TempDir()
+	svc := filepath.Join(dir, "services", "a")
+	require.NoError(t, os.MkdirAll(svc, 0o755))
+	for _, path := range []string{
+		filepath.Join(dir, ".env"), filepath.Join(dir, ".npmrc"), filepath.Join(dir, "app.yml"),
+		filepath.Join(svc, ".env.local"), filepath.Join(svc, ".secrets.json"), filepath.Join(svc, "index.json"),
+	} {
+		require.NoError(t, os.WriteFile(path, []byte(`{}`), 0o644))
+	}
+
+	out := filepath.Join(t.TempDir(), "pack.mockz")
+	require.NoError(t, Pack(dir, out, Options{Now: fixedNow, SkipGitSource: true}))
+
+	assert.Equal(t, []string{ManifestFilename, "app.yml", "services/a/index.json"}, tarEntries(t, out))
+}
+
+func TestPack_Symlinks(t *testing.T) {
+	newTree := func(t *testing.T, target string) string {
+		t.Helper()
+		dir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "openapi.yml"), []byte("openapi: 3.0.0\n"), 0o644))
+		require.NoError(t, os.Symlink(target, filepath.Join(dir, "notes.txt")))
+		return dir
+	}
+
+	t.Run("a link inside the folder is packed", func(t *testing.T) {
+		out := filepath.Join(t.TempDir(), "pack.mockz")
+		require.NoError(t, Pack(newTree(t, "openapi.yml"), out, Options{Now: fixedNow, SkipGitSource: true}))
+		assert.Contains(t, tarEntries(t, out), "notes.txt")
+	})
+
+	t.Run("an absolute link inside the folder is packed", func(t *testing.T) {
+		dir := newTree(t, "openapi.yml")
+		require.NoError(t, os.Symlink(filepath.Join(dir, "openapi.yml"), filepath.Join(dir, "absolute.txt")))
+
+		out := filepath.Join(t.TempDir(), "pack.mockz")
+		require.NoError(t, Pack(dir, out, Options{Now: fixedNow, SkipGitSource: true}))
+		assert.Contains(t, tarEntries(t, out), "absolute.txt")
+	})
+
+	t.Run("a link to a hidden file is an error", func(t *testing.T) {
+		for _, target := range []string{".env", filepath.Join(".build", "openapi.yml")} {
+			dir := newTree(t, target)
+			require.NoError(t, os.WriteFile(filepath.Join(dir, ".env"), []byte("KEY=private"), 0o644))
+			require.NoError(t, os.Mkdir(filepath.Join(dir, ".build"), 0o755))
+			require.NoError(t, os.WriteFile(filepath.Join(dir, ".build", "openapi.yml"), []byte("openapi: 3.0.0\n"), 0o644))
+
+			out := filepath.Join(t.TempDir(), "pack.mockz")
+			err := Pack(dir, out, Options{Now: fixedNow, SkipGitSource: true})
+			require.ErrorIs(t, err, errLinkHidden)
+			assert.Contains(t, err.Error(), "notes.txt")
+			assert.NoFileExists(t, out)
+		}
+	})
+
+	t.Run("a link out of the folder is an error", func(t *testing.T) {
+		outside := filepath.Join(t.TempDir(), "private.txt")
+		require.NoError(t, os.WriteFile(outside, []byte("private"), 0o644))
+
+		out := filepath.Join(t.TempDir(), "pack.mockz")
+		err := Pack(newTree(t, outside), out, Options{Now: fixedNow, SkipGitSource: true})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "notes.txt")
+		assert.NoFileExists(t, out)
+	})
+}
+
 func TestReadManifest_RejectsFutureFormat(t *testing.T) {
 	future := []byte(`{"format":999,"created_at":"2026-01-01T00:00:00Z","created_by":"x","services":[]}`)
 	_, err := ReadManifest(bytesReader(future))
@@ -292,4 +360,31 @@ func TestInGitRepoFalse(t *testing.T) {
 
 func TestDetectGitSourceNotInRepo(t *testing.T) {
 	assert.Nil(t, detectGitSource(t.TempDir()))
+}
+
+func TestDetectGitSource_StripsUserInfo(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+
+	cases := map[string]string{
+		"https://user:pass@example.com/org/repo.git": "https://example.com/org/repo.git",
+		"https://token@example.com/org/repo.git":     "https://example.com/org/repo.git",
+		"https://user:p@ss%zz@example.com/org/repo":  "https://example.com/org/repo",
+		"ssh://git@example.com:2222/org/repo.git":    "ssh://example.com:2222/org/repo.git",
+		"https://example.com/org/repo@v2.git":        "https://example.com/org/repo@v2.git",
+		"git@example.com:org/repo.git":               "git@example.com:org/repo.git",
+		"https://example.com/org/repo.git":           "https://example.com/org/repo.git",
+	}
+	for remote, want := range cases {
+		t.Run(remote, func(t *testing.T) {
+			dir := t.TempDir()
+			_, ok := runGit(dir, "init")
+			require.True(t, ok)
+			_, ok = runGit(dir, "remote", "add", "origin", remote)
+			require.True(t, ok)
+
+			src := detectGitSource(dir)
+			require.NotNil(t, src)
+			assert.Equal(t, want, src.Remote)
+		})
+	}
 }

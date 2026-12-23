@@ -31,6 +31,9 @@ runtime can register services without re-walking the tree.
 By default the output file is written next to <dir>, named
 '<dir-basename>.mockz'. Override with --output.
 
+Dotfiles (.env and the like) are left out. A symlink to one, or to a file
+outside <dir>, stops the packing.
+
 Auto-detected git metadata (remote, ref, commit) is embedded when
 <dir> is inside a git working tree. Disable with --skip-git.
 

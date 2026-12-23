@@ -26,7 +26,7 @@ func FindSpecs(dir string) []string {
 			continue
 		}
 		name := e.Name()
-		if IsReservedName(name) || !IsSpec(name) {
+		if strings.HasPrefix(name, ".") || IsReservedName(name) || !IsSpec(name) {
 			continue
 		}
 		candidates = append(candidates, filepath.Join(dir, name))

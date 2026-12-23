@@ -269,7 +269,7 @@ export const show = (match) => {
     } else {
         displayName = `/${displayName}`;
     }
-    config.contentTitleEl.innerHTML = `${displayName} replay`;
+    config.contentTitleEl.textContent = `${displayName} replay`;
 
     showTabs(service);
     config.fixedServiceContainer.style.display = 'block';

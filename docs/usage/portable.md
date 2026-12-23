@@ -214,8 +214,8 @@ headers: `{"status": 201, "headers": {"Location": "/users/42"}}`. See
 
 ### Reserved at the service folder root
 
-`config.yml`, `context.yml`, `app.yml`, `meta.json`, and any
-`index.<ext>` are never treated as spec candidates. Dotted, underscore-prefixed, and
+`config.yml`, `context.yml`, `app.yml`, `meta.json`, any
+`index.<ext>`, and dotfiles are never treated as spec candidates. Dotted, underscore-prefixed, and
 well-known noise dirs (`node_modules`, `vendor`, `target`, `dist`)
 are skipped during the static scan.
 

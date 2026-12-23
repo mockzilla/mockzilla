@@ -206,7 +206,7 @@ export const show = match => {
     } else {
         displayName = `/${displayName}`
     }
-    config.contentTitleEl.innerHTML = `${displayName} resources`;
+    config.contentTitleEl.textContent = `${displayName} resources`;
 
     config.serviceTabs.style.display = 'flex';
     config.tabResources.href = `#/services/${service}`;
@@ -245,7 +245,7 @@ export const show = match => {
                 row.appendChild(cell1);
 
                 const methodCell = document.createElement('td');
-                methodCell.innerHTML = `${method.toUpperCase()}`;
+                methodCell.textContent = method.toUpperCase();
                 methodCell.className = `fixed-resource-method ${method.toLowerCase()}`;
                 row.appendChild(methodCell);
 

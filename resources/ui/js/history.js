@@ -291,7 +291,7 @@ export const show = (match) => {
     } else {
         displayName = `/${displayName}`;
     }
-    config.contentTitleEl.innerHTML = `${displayName} history`;
+    config.contentTitleEl.textContent = `${displayName} history`;
 
     showTabs(service);
     config.fixedServiceContainer.style.display = 'block';

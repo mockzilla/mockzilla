@@ -57,6 +57,14 @@ func TestFindSpecs(t *testing.T) {
 		assert.Equal(t, []string{filepath.Join(dir, "openapi.yml")}, FindSpecs(dir))
 	})
 
+	t.Run("dotfiles are ignored", func(t *testing.T) {
+		dir := t.TempDir()
+		write(t, dir, ".spectral.yml")
+		write(t, dir, "openapi.yml")
+
+		assert.Equal(t, []string{filepath.Join(dir, "openapi.yml")}, FindSpecs(dir))
+	})
+
 	t.Run("candidates come back sorted", func(t *testing.T) {
 		dir := t.TempDir()
 		write(t, dir, "z-other.yml")

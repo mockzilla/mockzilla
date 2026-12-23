@@ -72,12 +72,6 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GH_PAT }}
         run: make fetch-specs
-      - name: Upload specs artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: specs
-          path: testdata/specs
-          retention-days: 1
 
   linter:
     if: github.event_name == 'pull_request' && needs.changes.outputs.code == 'true'
@@ -86,11 +80,12 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
-      - name: Download specs artifact
-        uses: actions/download-artifact@v4
+      - name: Restore specs
+        uses: actions/cache/restore@v4
         with:
-          name: specs
           path: testdata/specs
+          key: specs-${{ hashFiles('Makefile') }}
+          fail-on-cache-miss: true
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
@@ -130,11 +125,12 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v4
 
-    - name: Download specs artifact
-      uses: actions/download-artifact@v4
+    - name: Restore specs
+      uses: actions/cache/restore@v4
       with:
-        name: specs
         path: testdata/specs
+        key: specs-${{ hashFiles('Makefile') }}
+        fail-on-cache-miss: true
 
     - name: Set up Go
       uses: actions/setup-go@v5
@@ -251,11 +247,12 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v4
 
-    - name: Download specs artifact
-      uses: actions/download-artifact@v4
+    - name: Restore specs
+      uses: actions/cache/restore@v4
       with:
-        name: specs
         path: testdata/specs
+        key: specs-${{ hashFiles('Makefile') }}
+        fail-on-cache-miss: true
 
     - name: Set up Go
       uses: actions/setup-go@v5

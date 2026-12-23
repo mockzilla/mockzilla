@@ -9,6 +9,22 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestBuildEndpointList(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"index.json", "users.json", ".secrets.json"} {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(`{}`), 0o644))
+	}
+
+	endpoints, err := buildEndpointList(dir, dir, true)
+	require.NoError(t, err)
+
+	var listed []string
+	for _, ep := range endpoints {
+		listed = append(listed, ep.File)
+	}
+	assert.Equal(t, []string{"index.json", "users.json"}, listed)
+}
+
 func TestMountFromName(t *testing.T) {
 	t.Run("empty name maps to root", func(t *testing.T) {
 		assert.Equal(t, "/", mountFromName(""))
