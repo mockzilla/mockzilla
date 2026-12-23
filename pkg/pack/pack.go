@@ -56,9 +56,9 @@ type Options struct {
 //   - `.mockzilla.json` (manifest, first entry)
 //   - the srcDir tree (services/, app.yml, etc.) with noise dirs
 //     (.git, node_modules, vendor, dotted/underscore-prefixed) and
-//     dotfiles (.env and the like), or links to them, filtered out
+//     dotfiles (.env and the like) filtered out
 //
-// A symlink that leads out of srcDir is an error.
+// A symlink to a dotfile, or to a file outside srcDir, is an error.
 func Pack(srcDir, outPath string, opts Options) error {
 	services, err := Discover(srcDir)
 	if err != nil {
@@ -173,7 +173,7 @@ func walkAndPack(tw *tar.Writer, srcDir string) error {
 			return fmt.Errorf("reading %s: %w", path, err)
 		}
 		if isDotted(target) {
-			return fmt.Errorf("reading %s: %w", path, errLinkHidden)
+			return fmt.Errorf("reading %s, a link to %s: %w", path, target, errLinkHidden)
 		}
 
 		data, err := root.ReadFile(target)
