@@ -36,7 +36,7 @@ jobs:
           tar xzf "$file" -C komac komac
           echo "$RUNNER_TEMP/komac" >> "$GITHUB_PATH"
 
-      # The fork belongs to the login of the token. CI makes cleanup delete without asking.
+      # The token's login needs write access to the fork. CI makes cleanup delete without asking.
       - name: Publish to WinGet
         env:
           CI: true
