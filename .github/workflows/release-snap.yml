@@ -57,6 +57,31 @@ jobs:
         with:
           name: mockzilla-${{ matrix.arch }}.snap
           path: ${{ steps.snap.outputs.snap }}
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Download snap artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: mockzilla-${{ matrix.arch }}.snap
+          path: snap
+
+      - name: Find the snap
+        id: snap
+        run: |
+          files=(snap/*.snap)
+          if [ "${#files[@]}" -ne 1 ] || [ ! -f "${files[0]}" ]; then
+            echo "::error::Expected one snap, got: ${files[*]}"
+            exit 1
+          fi
+          echo "snap=${files[0]}" >> "$GITHUB_OUTPUT"
 
       - name: Publish to Snap Store
         uses: snapcore/action-publish@214b86e5ca036ead1668c79afb81e550e6c54d40 # v1.2.0

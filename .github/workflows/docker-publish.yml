@@ -15,7 +15,7 @@ jobs:
       tag: ${{ github.ref_name }}
       commit: ${{ github.sha }}
 
-  build-and-publish:
+  build:
     needs: tag
     runs-on: ubuntu-latest
 
@@ -30,13 +30,38 @@ jobs:
         with:
           driver: docker-container
 
+      - name: Build Docker image
+        run: make docker-build-multiarch-file FILE=image.tar
+
+      - name: Upload image artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: image
+          path: image.tar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    needs: [tag, build]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download image artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: image
+
       - name: Login to Docker Hub
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Build and Push Docker Image
+      - name: Push Docker image
         env:
           VERSION: ${{ needs.tag.outputs.tag }}
-        run: make docker-build-multiarch
+        run: |
+          for tag in "$VERSION" latest; do
+            skopeo copy --all --retry-times 3 oci-archive:image.tar "docker://docker.io/mockzilla/mockzilla:${tag}"
+          done
