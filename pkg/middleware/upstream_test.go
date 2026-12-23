@@ -901,7 +901,7 @@ func TestUpstreamURLHeader(t *testing.T) {
 	run := func(svc *config.ServiceConfig, header *string) string {
 		params := newLocalUpstreamParams(svc)
 		req := httptest.NewRequest(http.MethodGet, "/test/foo", nil)
-		req.Header.Set("X-Caller", "caller")
+		req.Header.Set("X-Api-Key", "caller")
 		if header != nil {
 			req.Header.Set("X-Mockzilla-Upstream-Url", *header)
 		}
@@ -1003,8 +1003,7 @@ func TestUpstreamURLHeader(t *testing.T) {
 		} {
 			assert.Equal("upstream", run(svc, str(other.URL)))
 			assert.Equal("/foo", received.URL.Path)
-			assert.Empty(received.Header.Values("X-Api-Key"))
-			assert.Equal("caller", received.Header.Get("X-Caller"))
+			assert.Equal([]string{"caller"}, received.Header.Values("X-Api-Key"))
 
 			assert.Equal("upstream", run(svc, str(configured.URL+"/v2")))
 			assert.Equal("/v2/foo", received.URL.Path)
