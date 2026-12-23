@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/mockzilla/mockzilla/v2/pkg/config"
@@ -35,7 +36,29 @@ func applyUpstreamOverride(req *http.Request, cfg *config.UpstreamConfig) *confi
 	}
 	cp := *cfg
 	cp.URL = o.url
+	from, fromErr := url.Parse(cfg.URL)
+	to, toErr := url.Parse(o.url)
+	if fromErr != nil || toErr != nil || !isSafeForHeaders(from, to) {
+		cp.Headers = nil
+	}
 	return &cp
+}
+
+// isSafeForHeaders reports whether headers meant for from may go to to:
+// the host is the same, and https does not turn into http.
+func isSafeForHeaders(from, to *url.URL) bool {
+	isDowngrade := from.Scheme == "https" && to.Scheme != "https"
+	return from.Hostname() != "" && lowerASCII(from.Host) == lowerASCII(to.Host) && !isDowngrade
+}
+
+// lowerASCII leaves other letters alone: strings.EqualFold and strings.ToLower take some of them for ASCII ones.
+func lowerASCII(s string) string {
+	return strings.Map(func(r rune) rune {
+		if 'A' <= r && r <= 'Z' {
+			return r + 'a' - 'A'
+		}
+		return r
+	}, s)
 }
 
 const stickySourceTable = "sticky_source"
@@ -291,16 +314,13 @@ func getUpstreamResponse(log *slog.Logger, svcCfg *config.ServiceConfig, cfg *co
 	}, nil
 }
 
-// dropHeadersOffHost follows redirects like net/http, but sends headers only to the first request's host,
-// and not over http when that request used https.
+// dropHeadersOffHost follows redirects like net/http, but drops headers where isSafeForHeaders says no.
 func dropHeadersOffHost(headers map[string]string) func(*http.Request, []*http.Request) error {
 	return func(req *http.Request, via []*http.Request) error {
 		if len(via) >= maxUpstreamRedirects {
 			return errTooManyUpstreamRedirects
 		}
-		first := via[0].URL
-		isDowngrade := first.Scheme == "https" && req.URL.Scheme != "https"
-		if strings.EqualFold(req.URL.Host, first.Host) && !isDowngrade {
+		if isSafeForHeaders(via[0].URL, req.URL) {
 			return nil
 		}
 
