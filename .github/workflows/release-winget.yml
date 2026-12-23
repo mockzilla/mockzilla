@@ -23,11 +23,30 @@ jobs:
     needs: tag
     runs-on: ubuntu-latest
     steps:
+      - name: Install komac
+        env:
+          KOMAC_VERSION: 2.17.2
+          KOMAC_SHA256: b03b020eec98acfb0b53e284a6e21815b884be33de6785b97e7a120f0e748966
+        run: |
+          file="komac-${KOMAC_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "https://github.com/russellbanks/Komac/releases/download/v${KOMAC_VERSION}/${file}"
+          echo "${KOMAC_SHA256}  ${file}" | sha256sum --check --strict
+          mkdir komac
+          tar xzf "$file" -C komac komac
+          echo "$RUNNER_TEMP/komac" >> "$GITHUB_PATH"
+
+      # The token's login needs write access to the fork. CI makes cleanup delete without asking.
       - name: Publish to WinGet
-        uses: vedantmgoyal9/winget-releaser@b7370d4d152efdce803a26cc6ca9eee58cb2ad54 # v2
-        with:
-          identifier: Mockzilla.Mockzilla
-          version: ${{ needs.tag.outputs.version }}
-          release-tag: ${{ needs.tag.outputs.tag }}
-          installers-regex: '-windows-(amd64|arm64)\.exe$'
-          token: ${{ secrets.WINGET_TOKEN }}
+        env:
+          CI: true
+          GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          KOMAC_FORK_OWNER: ${{ vars.WINGET_FORK_OWNER || github.repository_owner }}
+          TAG: ${{ needs.tag.outputs.tag }}
+          VERSION: ${{ needs.tag.outputs.version }}
+        run: |
+          release="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/mockzilla-${TAG}-windows"
+          komac sync-fork
+          komac update Mockzilla.Mockzilla --version "$VERSION" \
+            --urls "${release}-amd64.exe" "${release}-arm64.exe" --submit
+          komac cleanup --only-merged
