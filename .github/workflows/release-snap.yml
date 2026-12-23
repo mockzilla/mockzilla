@@ -10,9 +10,23 @@ on:
         description: 'Release tag (e.g. v2.5.5)'
         required: true
 
+permissions:
+  contents: read
+
 jobs:
+  tag:
+    if: >-
+      github.event_name == 'workflow_dispatch' || (
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository)
+    uses: ./.github/workflows/release-tag.yml
+    with:
+      tag: ${{ inputs.tag || github.event.workflow_run.head_branch }}
+      commit: ${{ github.event.workflow_run.head_sha }}
+
   build:
-    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && startsWith(github.event.workflow_run.head_branch, 'v')) }}
+    needs: tag
     strategy:
       fail-fast: false
       matrix:
@@ -24,23 +38,17 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
-
-      - name: Determine version
-        id: ver
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            TAG="${{ inputs.tag }}"
-          else
-            TAG="${{ github.event.workflow_run.head_branch }}"
-          fi
-          echo "version=${TAG#v}" >> $GITHUB_OUTPUT
+        with:
+          persist-credentials: false
 
       - name: Substitute version in snapcraft.yaml
-        run: sed -i "s/__VERSION__/${{ steps.ver.outputs.version }}/g" .snap/snapcraft.yaml
+        env:
+          VERSION: ${{ needs.tag.outputs.version }}
+        run: sed -i "s/__VERSION__/${VERSION}/g" .snap/snapcraft.yaml
 
       - name: Build snap
         id: snap
-        uses: snapcore/action-build@v1
+        uses: snapcore/action-build@3bdaa03e1ba6bf59a65f84a751d943d549a54e79 # v1.3.0
         with:
           path: .snap
 
@@ -51,7 +59,7 @@ jobs:
           path: ${{ steps.snap.outputs.snap }}
 
       - name: Publish to Snap Store
-        uses: snapcore/action-publish@v1
+        uses: snapcore/action-publish@214b86e5ca036ead1668c79afb81e550e6c54d40 # v1.2.0
         env:
           SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_TOKEN }}
         with:

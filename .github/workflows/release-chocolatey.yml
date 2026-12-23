@@ -10,38 +10,47 @@ on:
         description: 'Release tag to publish (e.g. v2.5.5)'
         required: true
 
+permissions:
+  contents: read
+
 jobs:
+  tag:
+    if: >-
+      github.event_name == 'workflow_dispatch' || (
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository)
+    uses: ./.github/workflows/release-tag.yml
+    with:
+      tag: ${{ inputs.tag || github.event.workflow_run.head_branch }}
+      commit: ${{ github.event.workflow_run.head_sha }}
+
   publish:
-    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && startsWith(github.event.workflow_run.head_branch, 'v')) }}
+    needs: tag
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Extract version
-        id: ver
-        shell: bash
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            TAG="${{ inputs.tag }}"
-          else
-            TAG="${{ github.event.workflow_run.head_branch }}"
-          fi
-          echo "tag=$TAG" >> $GITHUB_OUTPUT
-          echo "version=${TAG#v}" >> $GITHUB_OUTPUT
+        with:
+          persist-credentials: false
 
       - name: Compute SHA256
         id: sha
         shell: bash
+        env:
+          TAG: ${{ needs.tag.outputs.tag }}
         run: |
-          URL="https://github.com/mockzilla/mockzilla/releases/download/${{ steps.ver.outputs.tag }}/mockzilla-${{ steps.ver.outputs.tag }}-windows-amd64.exe"
+          URL="https://github.com/mockzilla/mockzilla/releases/download/${TAG}/mockzilla-${TAG}-windows-amd64.exe"
           HASH=$(curl -sL "$URL" | sha256sum | awk '{print toupper($1)}')
           echo "amd64=$HASH" >> $GITHUB_OUTPUT
 
       - name: Substitute placeholders
         shell: pwsh
+        env:
+          VERSION: ${{ needs.tag.outputs.version }}
+          SHA_AMD64: ${{ steps.sha.outputs.amd64 }}
         run: |
-          $version = '${{ steps.ver.outputs.version }}'
-          $sha = '${{ steps.sha.outputs.amd64 }}'
+          $version = $env:VERSION
+          $sha = $env:SHA_AMD64
           (Get-Content .chocolatey/mockzilla.nuspec)              -replace '\$version\$', $version | Set-Content .chocolatey/mockzilla.nuspec
           (Get-Content .chocolatey/tools/chocolateyInstall.ps1)   -replace '\$version\$', $version -replace '\$checksum_amd64\$', $sha | Set-Content .chocolatey/tools/chocolateyInstall.ps1
 
@@ -53,4 +62,5 @@ jobs:
         shell: pwsh
         env:
           CHOCOLATEY_API_KEY: ${{ secrets.CHOCOLATEY_API_KEY }}
-        run: choco push "mockzilla.${{ steps.ver.outputs.version }}.nupkg" --source https://push.chocolatey.org/ --api-key "$env:CHOCOLATEY_API_KEY"
+          VERSION: ${{ needs.tag.outputs.version }}
+        run: choco push "mockzilla.${env:VERSION}.nupkg" --source https://push.chocolatey.org/ --api-key "$env:CHOCOLATEY_API_KEY"

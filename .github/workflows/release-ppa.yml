@@ -14,9 +14,23 @@ on:
         required: false
         default: '1'
 
+permissions:
+  contents: read
+
 jobs:
+  tag:
+    if: >-
+      github.event_name == 'workflow_dispatch' || (
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository)
+    uses: ./.github/workflows/release-tag.yml
+    with:
+      tag: ${{ inputs.tag || github.event.workflow_run.head_branch }}
+      commit: ${{ github.event.workflow_run.head_sha }}
+
   publish:
-    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && startsWith(github.event.workflow_run.head_branch, 'v')) }}
+    needs: tag
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -26,6 +40,8 @@ jobs:
       KEY_FPR: 29299D7CBDE2A4857E0649A5753FC6BF27B4C2A7
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Install packaging tooling
         run: |
@@ -34,40 +50,46 @@ jobs:
 
       - name: Determine version
         id: ver
+        env:
+          VERSION: ${{ needs.tag.outputs.version }}
+          REV: ${{ inputs.revision || '1' }}
+          SERIES: ${{ matrix.series }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            TAG="${{ inputs.tag }}"
-          else
-            TAG="${{ github.event.workflow_run.head_branch }}"
+          if [[ ! "$REV" =~ ^[0-9]+$ ]]; then
+            echo "::error::The revision must be a number"
+            exit 1
           fi
-          VERSION="${TAG#v}"
-          REV="${{ inputs.revision || '1' }}"
-          PKGVER="${VERSION}~${{ matrix.series }}${REV}"
-          echo "tag=$TAG" >> $GITHUB_OUTPUT
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-          echo "rev=$REV" >> $GITHUB_OUTPUT
-          echo "pkgver=$PKGVER" >> $GITHUB_OUTPUT
+          echo "rev=${REV}" >> "$GITHUB_OUTPUT"
+          echo "pkgver=${VERSION}~${SERIES}${REV}" >> "$GITHUB_OUTPUT"
 
       - name: Stage source tree
+        env:
+          TAG: ${{ needs.tag.outputs.tag }}
+          PKGVER: ${{ steps.ver.outputs.pkgver }}
         run: |
-          BUILD=/tmp/build/mockzilla-${{ steps.ver.outputs.pkgver }}
+          BUILD="/tmp/build/mockzilla-${PKGVER}"
           mkdir -p "$BUILD/debian" "$BUILD/prebuilt"
           cp -r .debian/. "$BUILD/debian/"
           chmod +x "$BUILD/debian/rules"
           for arch in amd64 arm64; do
             curl -fsSL -o "$BUILD/prebuilt/mockzilla-linux-${arch}" \
-              "https://github.com/mockzilla/mockzilla/releases/download/${{ steps.ver.outputs.tag }}/mockzilla-${{ steps.ver.outputs.tag }}-linux-${arch}"
+              "https://github.com/mockzilla/mockzilla/releases/download/${TAG}/mockzilla-${TAG}-linux-${arch}"
             chmod +x "$BUILD/prebuilt/mockzilla-linux-${arch}"
           done
 
       - name: Substitute changelog placeholders
+        env:
+          VERSION: ${{ needs.tag.outputs.version }}
+          SERIES: ${{ matrix.series }}
+          REV: ${{ steps.ver.outputs.rev }}
+          PKGVER: ${{ steps.ver.outputs.pkgver }}
         run: |
-          BUILD=/tmp/build/mockzilla-${{ steps.ver.outputs.pkgver }}
+          BUILD="/tmp/build/mockzilla-${PKGVER}"
           DATE=$(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S +0000')
           sed -i \
-            -e "s/__VERSION__/${{ steps.ver.outputs.version }}/g" \
-            -e "s/__SERIES__/${{ matrix.series }}/g" \
-            -e "s/__REV__/${{ steps.ver.outputs.rev }}/g" \
+            -e "s/__VERSION__/${VERSION}/g" \
+            -e "s/__SERIES__/${SERIES}/g" \
+            -e "s/__REV__/${REV}/g" \
             -e "s/__DATE__/${DATE}/g" \
             "$BUILD/debian/changelog"
 
@@ -84,8 +106,9 @@ jobs:
       - name: Build and sign source package
         env:
           GPG_PASS: ${{ secrets.LAUNCHPAD_GPG_PASS }}
+          PKGVER: ${{ steps.ver.outputs.pkgver }}
         run: |
-          BUILD=/tmp/build/mockzilla-${{ steps.ver.outputs.pkgver }}
+          BUILD="/tmp/build/mockzilla-${PKGVER}"
           PASSFILE=$(mktemp)
           chmod 600 "$PASSFILE"
           printf '%s' "$GPG_PASS" > "$PASSFILE"
@@ -95,10 +118,12 @@ jobs:
           debsign --re-sign \
             -p"gpg --batch --pinentry-mode loopback --passphrase-file $PASSFILE" \
             -k"$KEY_FPR" \
-            "mockzilla_${{ steps.ver.outputs.pkgver }}_source.changes"
+            "mockzilla_${PKGVER}_source.changes"
           rm -f "$PASSFILE"
 
       - name: Upload to PPA
+        env:
+          PKGVER: ${{ steps.ver.outputs.pkgver }}
         run: |
           cat > ~/.dput.cf <<'EOF'
           [mockzilla-ppa]
@@ -109,4 +134,4 @@ jobs:
           allow_unsigned_uploads = 0
           EOF
           cd /tmp/build
-          dput mockzilla-ppa "mockzilla_${{ steps.ver.outputs.pkgver }}_source.changes"
+          dput mockzilla-ppa "mockzilla_${PKGVER}_source.changes"

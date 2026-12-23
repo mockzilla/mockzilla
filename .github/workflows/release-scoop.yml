@@ -5,22 +5,32 @@ on:
     workflows: ["Release Binaries"]
     types: [completed]
 
-jobs:
-  update-scoop:
-    if: ${{ github.event.workflow_run.conclusion == 'success' && startsWith(github.event.workflow_run.head_branch, 'v') }}
-    runs-on: ubuntu-latest
-    steps:
-      - name: Extract tag and version
-        run: |
-          TAG="${{ github.event.workflow_run.head_branch }}"
-          echo "TAG=$TAG" >> $GITHUB_ENV
-          echo "VERSION=${TAG#v}" >> $GITHUB_ENV
+permissions:
+  contents: read
 
+jobs:
+  tag:
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    uses: ./.github/workflows/release-tag.yml
+    with:
+      tag: ${{ github.event.workflow_run.head_branch }}
+      commit: ${{ github.event.workflow_run.head_sha }}
+
+  update-scoop:
+    needs: tag
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.tag.outputs.tag }}
+      VERSION: ${{ needs.tag.outputs.version }}
+    steps:
       - name: Compute SHA256 hashes
         run: |
-          BASE_URL="https://github.com/mockzilla/mockzilla/releases/download/${{ env.TAG }}"
+          BASE_URL="https://github.com/mockzilla/mockzilla/releases/download/${TAG}"
           for arch in amd64 arm64; do
-            HASH=$(curl -sL "${BASE_URL}/mockzilla-${{ env.TAG }}-windows-${arch}.exe" | sha256sum | awk '{print $1}')
+            HASH=$(curl -sL "${BASE_URL}/mockzilla-${TAG}-windows-${arch}.exe" | sha256sum | awk '{print $1}')
             echo "SHA_windows_${arch}=${HASH}" >> $GITHUB_ENV
           done
 
@@ -28,12 +38,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.SCOOP_BUCKET_TOKEN }}
         run: |
-          git clone "https://x-access-token:${{ secrets.SCOOP_BUCKET_TOKEN }}@github.com/mockzilla/scoop-mockzilla.git" bucket
+          git clone "https://x-access-token:${GH_TOKEN}@github.com/mockzilla/scoop-mockzilla.git" bucket
           cd bucket
 
           MANIFEST="bucket/mockzilla.json"
 
-          python3 - "$MANIFEST" "${{ env.VERSION }}" "${{ env.SHA_windows_amd64 }}" "${{ env.SHA_windows_arm64 }}" <<'PY'
+          python3 - "$MANIFEST" "$VERSION" "$SHA_windows_amd64" "$SHA_windows_arm64" <<'PY'
           import json, sys
           path, version, sha_amd64, sha_arm64 = sys.argv[1:5]
           with open(path) as f:
@@ -53,5 +63,5 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add "$MANIFEST"
           git diff --cached --quiet && echo "No changes" && exit 0
-          git commit -m "mockzilla ${{ env.TAG }}"
+          git commit -m "mockzilla ${TAG}"
           git push
