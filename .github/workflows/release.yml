@@ -5,8 +5,18 @@ on:
     tags:
       - 'v*'
 
+permissions:
+  contents: read
+
 jobs:
+  tag:
+    uses: ./.github/workflows/release-tag.yml
+    with:
+      tag: ${{ github.ref_name }}
+      commit: ${{ github.sha }}
+
   build:
+    needs: tag
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -33,20 +43,18 @@ jobs:
         with:
           go-version: '1.27.5'
 
-      - name: Extract tag name
-        run: echo "TAG=${GITHUB_REF#refs/tags/}" >> $GITHUB_ENV
-
       - name: Build binary
         env:
+          TAG: ${{ needs.tag.outputs.tag }}
           CGO_ENABLED: '0'
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
         run: |
           EXT=""
-          if [ "${{ matrix.goos }}" = "windows" ]; then
+          if [ "$GOOS" = "windows" ]; then
             EXT=".exe"
           fi
-          BINARY="mockzilla-${{ env.TAG }}-${{ matrix.goos }}-${{ matrix.goarch }}${EXT}"
+          BINARY="mockzilla-${TAG}-${GOOS}-${GOARCH}${EXT}"
           go build -ldflags="-s -w -X main.version=${TAG}" -o "${BINARY}" ./cmd/mockzilla
 
       - name: Upload artifact
@@ -57,7 +65,7 @@ jobs:
 
   release:
     runs-on: ubuntu-latest
-    needs: build
+    needs: [tag, build]
     permissions:
       contents: write
 
@@ -67,15 +75,13 @@ jobs:
         with:
           merge-multiple: true
 
-      - name: Extract tag name
-        run: echo "TAG=${GITHUB_REF#refs/tags/}" >> $GITHUB_ENV
-
       # gh stops at the first failed asset, so a partial publish still reads
       # as the latest release.
       - name: Create release and upload binaries
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.tag.outputs.tag }}
         run: |
           set -uo pipefail
           for attempt in 1 2 3 4 5; do
@@ -100,19 +106,16 @@ jobs:
 
   update-homebrew:
     runs-on: ubuntu-latest
-    needs: release
+    needs: [tag, release]
+    env:
+      TAG: ${{ needs.tag.outputs.tag }}
+      VERSION: ${{ needs.tag.outputs.version }}
     steps:
-      - name: Extract tag and version
-        run: |
-          TAG="${GITHUB_REF#refs/tags/}"
-          echo "TAG=$TAG" >> $GITHUB_ENV
-          echo "VERSION=${TAG#v}" >> $GITHUB_ENV
-
       - name: Compute SHA256 hashes
         run: |
-          BASE_URL="https://github.com/mockzilla/mockzilla/releases/download/${{ env.TAG }}"
+          BASE_URL="https://github.com/mockzilla/mockzilla/releases/download/${TAG}"
           for pair in darwin-amd64 darwin-arm64 linux-amd64 linux-arm64; do
-            HASH=$(curl -sL "${BASE_URL}/mockzilla-${{ env.TAG }}-${pair}" | sha256sum | awk '{print $1}')
+            HASH=$(curl -sL "${BASE_URL}/mockzilla-${TAG}-${pair}" | sha256sum | awk '{print $1}')
             VAR="SHA_$(echo "$pair" | tr '-' '_')"
             echo "${VAR}=${HASH}" >> $GITHUB_ENV
           done
@@ -121,11 +124,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: |
-          git clone "https://x-access-token:${{ secrets.HOMEBREW_TAP_TOKEN }}@github.com/mockzilla/homebrew-tap.git" tap
+          git clone "https://x-access-token:${GH_TOKEN}@github.com/mockzilla/homebrew-tap.git" tap
           cd tap
 
           FORMULA="Formula/mockzilla.rb"
-          sed -i "s/version \".*\"/version \"${{ env.VERSION }}\"/" "$FORMULA"
+          sed -i "s/version \".*\"/version \"${VERSION}\"/" "$FORMULA"
 
           update_sha() {
             local url_pattern="$1"
@@ -133,14 +136,14 @@ jobs:
             sed -i "/${url_pattern}/{n;s/sha256 \".*\"/sha256 \"${new_sha}\"/}" "$FORMULA"
           }
 
-          update_sha "darwin-arm64" "${{ env.SHA_darwin_arm64 }}"
-          update_sha "darwin-amd64" "${{ env.SHA_darwin_amd64 }}"
-          update_sha "linux-arm64"  "${{ env.SHA_linux_arm64 }}"
-          update_sha "linux-amd64"  "${{ env.SHA_linux_amd64 }}"
+          update_sha "darwin-arm64" "$SHA_darwin_arm64"
+          update_sha "darwin-amd64" "$SHA_darwin_amd64"
+          update_sha "linux-arm64"  "$SHA_linux_arm64"
+          update_sha "linux-amd64"  "$SHA_linux_amd64"
 
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add "$FORMULA"
           git diff --cached --quiet && echo "No changes" && exit 0
-          git commit -m "mockzilla ${{ env.TAG }}"
+          git commit -m "mockzilla ${TAG}"
           git push
