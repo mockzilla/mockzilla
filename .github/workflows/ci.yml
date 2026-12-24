@@ -69,12 +69,22 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: testdata/specs
-          key: specs-${{ hashFiles('Makefile') }}
+          key: specs-2-${{ hashFiles('Makefile') }}
       - name: Fetch specs
         if: steps.cache-specs.outputs.cache-hit != 'true'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GH_PAT }}
-        run: make fetch-specs
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: mockzilla/specs
+          ssh-key: ${{ secrets.SPECS_DEPLOY_KEY }}
+          persist-credentials: false
+          path: testdata/specs
+          filter: blob:none
+          sparse-checkout: |
+            3.0
+            3.1
+      - name: Keep only the specs
+        if: steps.cache-specs.outputs.cache-hit != 'true'
+        run: find testdata/specs -mindepth 1 -name ".*" -prune -exec rm -rf {} +
 
   linter:
     if: github.event_name == 'pull_request' && needs.changes.outputs.code == 'true'
@@ -87,7 +97,7 @@ jobs:
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: testdata/specs
-          key: specs-${{ hashFiles('Makefile') }}
+          key: specs-2-${{ hashFiles('Makefile') }}
           fail-on-cache-miss: true
       - name: Setup Go
         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
@@ -137,7 +147,7 @@ jobs:
       uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:
         path: testdata/specs
-        key: specs-${{ hashFiles('Makefile') }}
+        key: specs-2-${{ hashFiles('Makefile') }}
         fail-on-cache-miss: true
 
     - name: Set up Go
@@ -259,7 +269,7 @@ jobs:
       uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:
         path: testdata/specs
-        key: specs-${{ hashFiles('Makefile') }}
+        key: specs-2-${{ hashFiles('Makefile') }}
         fail-on-cache-miss: true
 
     - name: Set up Go
