@@ -2,23 +2,27 @@ package portable
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"os"
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/mockzilla/mockzilla/v2/pkg/config"
 )
 
 const localhost = "localhost"
 
+var loopbackHosts = []string{"127.0.0.1", "::1"}
+
 var containerMarkers = []string{"/.dockerenv", "/run/.containerenv"}
 
-// isContainer reports whether we run in a container, where loopback is out of reach for clients.
-func isContainer() bool {
-	if os.Getpid() == 1 || os.Getenv("KUBERNETES_SERVICE_HOST") != "" {
+// isContainer reports whether process pid runs in a container, where loopback is out of reach for clients.
+func isContainer(pid int) bool {
+	if pid == 1 || os.Getenv("KUBERNETES_SERVICE_HOST") != "" {
 		return true
 	}
 	for _, path := range containerMarkers {
@@ -33,7 +37,11 @@ func isContainer() bool {
 func bindListeners(appCfg *config.AppConfig) ([]net.Listener, error) {
 	hosts := []string{appCfg.Host}
 	if appCfg.Host == localhost {
-		hosts = []string{"127.0.0.1", "::1"}
+		hosts = loopbackHosts
+	}
+	if err := checkPortFree(appCfg); err != nil {
+		slog.Error("Failed to bind listener", "error", err)
+		return nil, err
 	}
 
 	var listeners []net.Listener
@@ -57,6 +65,49 @@ func bindListeners(appCfg *config.AppConfig) ([]net.Listener, error) {
 	return listeners, nil
 }
 
+// checkPortFree fails when a server already answers on the port. macOS and Windows can bind it anyway.
+func checkPortFree(appCfg *config.AppConfig) error {
+	if appCfg.Port == 0 {
+		return nil
+	}
+	hosts := []string{appCfg.Host}
+	if appCfg.Host == localhost || isAllInterfaces(appCfg.Host) {
+		hosts = loopbackHosts
+	}
+	for _, host := range hosts {
+		conn, err := net.DialTimeout("tcp", net.JoinHostPort(host, strconv.Itoa(appCfg.Port)), 250*time.Millisecond)
+		if err != nil {
+			continue
+		}
+		_ = conn.Close()
+		return &net.OpError{
+			Op:   "listen",
+			Net:  "tcp",
+			Addr: conn.RemoteAddr(),
+			Err:  os.NewSyscallError("bind", syscall.EADDRINUSE),
+		}
+	}
+	return nil
+}
+
+func isAllInterfaces(host string) bool {
+	return host == "" || net.ParseIP(host).IsUnspecified()
+}
+
+// HostError names the setting that host came from in a listen error. A taken port is not its fault.
+func HostError(err error, host, flagHost string) error {
+	if host == "" || errors.Is(err, syscall.EADDRINUSE) {
+		return err
+	}
+	source := "host in app.yml"
+	if flagHost != "" {
+		source = "--host"
+	} else if os.Getenv("APP_HOST") != "" {
+		source = "APP_HOST"
+	}
+	return fmt.Errorf("%s is %q: %w", source, host, err)
+}
+
 func closeAll(listeners []net.Listener) {
 	for _, l := range listeners {
 		_ = l.Close()
@@ -66,7 +117,7 @@ func closeAll(listeners []net.Listener) {
 // serverURL is the address of the UI for a client on this machine.
 func serverURL(appCfg *config.AppConfig) string {
 	host := appCfg.Host
-	if host == "" || net.ParseIP(host).IsUnspecified() {
+	if isAllInterfaces(host) {
 		host = localhost
 	}
 	return "http://" + net.JoinHostPort(host, strconv.Itoa(appCfg.Port)) + appCfg.HomeURL
@@ -74,13 +125,13 @@ func serverURL(appCfg *config.AppConfig) string {
 
 func startMessage(appCfg *config.AppConfig, listeners []net.Listener) string {
 	addrs := make([]string, 0, len(listeners))
-	hint := ""
+	note := "open to the network"
 	for _, l := range listeners {
 		addrs = append(addrs, l.Addr().String())
 		if tcp, ok := l.Addr().(*net.TCPAddr); ok && tcp.IP.IsLoopback() {
-			hint = ", use --host 0.0.0.0 to open it to the network"
+			note = "use --host 0.0.0.0 to open it to the network"
 		}
 	}
 	return "Mockzilla portable mode on " + serverURL(appCfg) +
-		" (listening on " + strings.Join(addrs, " and ") + hint + ")"
+		" (listening on " + strings.Join(addrs, " and ") + ", " + note + ")"
 }

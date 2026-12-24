@@ -134,7 +134,8 @@ func BuildSetup(args []string) (*Setup, error) {
 	if fl.host != "" {
 		appCfg.Host = fl.host
 	}
-	if appCfg.Host == "" && !isContainer() {
+	chosenHost := appCfg.Host
+	if appCfg.Host == "" && !isContainer(os.Getpid()) {
 		appCfg.Host = localhost
 	}
 
@@ -167,7 +168,7 @@ func BuildSetup(args []string) (*Setup, error) {
 	// spec parse queue in the backlog instead of being refused.
 	listeners, err := bindListeners(appCfg)
 	if err != nil {
-		return nil, err
+		return nil, HostError(err, chosenHost, fl.host)
 	}
 
 	handlers := make(map[string]*swappableHandler)

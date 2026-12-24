@@ -257,8 +257,21 @@ The `APP_HOST` environment variable and `host` in `app.yml` do the
 same. The flag wins over the variable, and the variable wins over the
 file.
 
-You also need this on Linux when a container calls a server that runs
-on the host.
+`APP_HOST` is also read from a `.env` file in the current folder, even
+if the file belongs to another app. The value must be an address with
+no port: `APP_HOST=localhost:3000` stops the start. Pass `--host` to
+ignore it.
+
+You also need `--host 0.0.0.0` when:
+
+- a container on Linux calls a server that runs on the host
+- a systemd service on a server gets calls from other machines
+  (`Environment=APP_HOST=0.0.0.0` in the unit does it)
+- the server runs in WSL and other devices, or programs that use the IP
+  address of the WSL machine, call it
+
+The start line says `open to the network` whenever more than your own
+machine can reach the server.
 
 In a container the default is all interfaces, so a published port
 works. The official Docker image sets `APP_HOST=0.0.0.0`. In your own

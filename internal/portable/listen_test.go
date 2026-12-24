@@ -1,11 +1,19 @@
 package portable
 
 import (
+	"errors"
 	"fmt"
+	"log/slog"
 	"net"
+	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"runtime"
+	"strconv"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/mockzilla/mockzilla/v2/pkg/config"
 	"github.com/stretchr/testify/assert"
@@ -23,6 +31,8 @@ func setContainer(t *testing.T, inside bool) {
 		containerMarkers = []string{t.TempDir()}
 	}
 }
+
+const emptySpec = "openapi: 3.0.0\ninfo:\n  title: t\n  version: \"1\"\npaths: {}\n"
 
 func hasIPv6() bool {
 	l, err := net.Listen("tcp", "[::1]:0")
@@ -62,7 +72,7 @@ func TestBuildSetupListenAddress(t *testing.T) {
 
 			dir := t.TempDir()
 			require.NoError(t, os.WriteFile(filepath.Join(dir, "openapi.yml"),
-				[]byte("openapi: 3.0.0\ninfo:\n  title: t\n  version: \"1\"\npaths: {}\n"), 0o644))
+				[]byte(emptySpec), 0o644))
 			require.NoError(t, os.WriteFile(filepath.Join(dir, "app.yml"), []byte("title: T\n"+tt.appYml), 0o644))
 
 			setup, err := BuildSetup(append([]string{dir, "--port", "0"}, tt.args...))
@@ -84,55 +94,108 @@ func TestBuildSetupListenAddress(t *testing.T) {
 	}
 }
 
+func TestBuildSetupNamesBadHost(t *testing.T) {
+	const bad = "localhost:3000"
+
+	tests := []struct {
+		name   string
+		appYml string
+		dotEnv string
+		args   []string
+		want   string
+	}{
+		{name: "A .env file of another app", dotEnv: "APP_HOST=" + bad + "\n", want: `APP_HOST is "localhost:3000": `},
+		{name: "Flag", dotEnv: "APP_HOST=127.0.0.1\n", args: []string{"--host", bad}, want: `--host is "localhost:3000": `},
+		{name: "File", appYml: "host: " + bad + "\n", want: `host in app.yml is "localhost:3000": `},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("APP_HOST", "")
+			require.NoError(t, os.Unsetenv("APP_HOST"))
+
+			dir := t.TempDir()
+			t.Chdir(dir)
+			require.NoError(t, os.WriteFile("openapi.yml", []byte(emptySpec), 0o644))
+			require.NoError(t, os.WriteFile("app.yml", []byte("title: T\n"+tt.appYml), 0o644))
+			require.NoError(t, os.WriteFile(".env", []byte(tt.dotEnv), 0o644))
+
+			_, err := BuildSetup(append([]string{dir, "--port", "0"}, tt.args...))
+			assert.ErrorContains(t, err, tt.want)
+		})
+	}
+}
+
 func TestIsContainer(t *testing.T) {
 	t.Run("No sign of a container", func(t *testing.T) {
 		setContainer(t, false)
-		assert.False(t, isContainer())
+		assert.False(t, isContainer(2))
+	})
+
+	t.Run("Main process of a container", func(t *testing.T) {
+		setContainer(t, false)
+		assert.True(t, isContainer(1))
 	})
 
 	t.Run("Marker file", func(t *testing.T) {
 		setContainer(t, true)
-		assert.True(t, isContainer())
+		assert.True(t, isContainer(2))
 	})
 
 	t.Run("Kubernetes", func(t *testing.T) {
 		setContainer(t, false)
 		t.Setenv("KUBERNETES_SERVICE_HOST", "10.0.0.1")
-		assert.True(t, isContainer())
+		assert.True(t, isContainer(2))
 	})
 }
 
 func TestBindListeners(t *testing.T) {
-	t.Run("Port in use", func(t *testing.T) {
-		busy, err := net.Listen("tcp", "127.0.0.1:0")
-		require.NoError(t, err)
-		t.Cleanup(func() { _ = busy.Close() })
+	for _, busyHost := range []string{"127.0.0.1", "::1", "0.0.0.0"} {
+		for _, host := range []string{localhost, "127.0.0.1", "0.0.0.0", ""} {
+			if busyHost == "::1" && (host == "127.0.0.1" || !hasIPv6()) {
+				continue
+			}
+			t.Run(fmt.Sprintf("Port in use on %s, host %q", busyHost, host), func(t *testing.T) {
+				busy, err := net.Listen("tcp", net.JoinHostPort(busyHost, "0"))
+				require.NoError(t, err)
+				t.Cleanup(func() { _ = busy.Close() })
 
-		_, err = bindListeners(&config.AppConfig{Host: localhost, Port: busy.Addr().(*net.TCPAddr).Port})
-		assert.Error(t, err)
-	})
-
-	t.Run("Port in use on IPv6 only", func(t *testing.T) {
-		if !hasIPv6() {
-			t.Skip("no IPv6 on this machine")
+				listeners, err := bindListeners(&config.AppConfig{Host: host, Port: busy.Addr().(*net.TCPAddr).Port})
+				closeAll(listeners)
+				require.ErrorIs(t, err, syscall.EADDRINUSE)
+				assert.ErrorContains(t, err, "bind: address already in use")
+			})
 		}
-		busy, err := net.Listen("tcp", "[::1]:0")
-		require.NoError(t, err)
-		t.Cleanup(func() { _ = busy.Close() })
-		port := busy.Addr().(*net.TCPAddr).Port
-
-		_, err = bindListeners(&config.AppConfig{Host: localhost, Port: port})
-		require.Error(t, err)
-
-		again, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
-		require.NoError(t, err, "the IPv4 listener must be closed")
-		_ = again.Close()
-	})
+	}
 
 	t.Run("Unknown host", func(t *testing.T) {
 		_, err := bindListeners(&config.AppConfig{Host: "256.0.0.1"})
 		assert.Error(t, err)
 	})
+}
+
+func TestHostError(t *testing.T) {
+	failed := errors.New("no such host")
+
+	tests := []struct {
+		name     string
+		err      error
+		host     string
+		flagHost string
+		env      string
+		want     string
+	}{
+		{name: "No host set", err: failed, want: "no such host"},
+		{name: "Flag wins over env", err: failed, host: "a", flagHost: "a", env: "b", want: `--host is "a": no such host`},
+		{name: "Env", err: failed, host: "b", env: "b", want: `APP_HOST is "b": no such host`},
+		{name: "File", err: failed, host: "c", want: `host in app.yml is "c": no such host`},
+		{name: "Port in use", err: syscall.EADDRINUSE, host: "a", env: "a", want: syscall.EADDRINUSE.Error()},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("APP_HOST", tt.env)
+			assert.EqualError(t, HostError(tt.err, tt.host, tt.flagHost), tt.want)
+		})
+	}
 }
 
 func TestServerURL(t *testing.T) {
@@ -173,7 +236,68 @@ func TestStartMessage(t *testing.T) {
 		require.NoError(t, err)
 		t.Cleanup(func() { closeAll(listeners) })
 
-		assert.Equal(t, fmt.Sprintf("Mockzilla portable mode on http://localhost:%d/ (listening on %s)",
+		assert.Equal(t, fmt.Sprintf("Mockzilla portable mode on http://localhost:%d/ (listening on %s, open to the network)",
 			cfg.Port, listeners[0].Addr()), startMessage(cfg, listeners))
 	})
+}
+
+func TestRun(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no SIGTERM on Windows")
+	}
+	setContainer(t, false)
+	t.Setenv("APP_HOST", "")
+	t.Setenv("LOG_LEVEL", "none")
+	logger := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(logger) })
+
+	// Keeps a SIGTERM sent before Run listens for it from ending the test binary.
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, syscall.SIGTERM)
+	t.Cleanup(func() { signal.Stop(sigs) })
+
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	port := strconv.Itoa(free.Addr().(*net.TCPAddr).Port)
+	_ = free.Close()
+
+	spec := filepath.Join(t.TempDir(), "openapi.yml")
+	require.NoError(t, os.WriteFile(spec, []byte(emptySpec), 0o644))
+
+	exit := make(chan int, 1)
+	go func() { exit <- Run([]string{spec, "--port", port}) }()
+
+	addrs := []string{net.JoinHostPort("127.0.0.1", port)}
+	if hasIPv6() {
+		addrs = append(addrs, net.JoinHostPort("::1", port))
+	}
+	client := &http.Client{Timeout: time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
+	for _, addr := range addrs {
+		require.Eventually(t, func() bool {
+			resp, err := client.Get("http://" + addr + "/healthz")
+			if err != nil {
+				return false
+			}
+			_ = resp.Body.Close()
+			return resp.StatusCode == http.StatusOK
+		}, 15*time.Second, 20*time.Millisecond, "nothing served on %s", addr)
+	}
+
+	self, err := os.FindProcess(os.Getpid())
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		_ = self.Signal(syscall.SIGTERM)
+		select {
+		case code := <-exit:
+			assert.Equal(t, exitCodeShutdown, code)
+			return true
+		default:
+			return false
+		}
+	}, 15*time.Second, 50*time.Millisecond, "Run did not stop")
+
+	for _, addr := range addrs {
+		_, err := net.DialTimeout("tcp", addr, time.Second)
+		assert.ErrorIs(t, err, syscall.ECONNREFUSED, "%s must be closed", addr)
+	}
 }

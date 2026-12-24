@@ -229,7 +229,7 @@ func runAppMode(args []string) int {
 	go func() {
 		log.Printf("Starting mockzilla Server on %s", addr)
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Fatalf("Server failed to start: %v", err)
+			log.Fatalf("Server failed to start: %v", portable.HostError(err, router.Config().Host, ""))
 		}
 	}()
 
