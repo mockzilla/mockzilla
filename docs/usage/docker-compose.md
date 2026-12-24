@@ -84,6 +84,11 @@ environment:
 
 See [Service Config](../config/service.md) for per-service options.
 
+The image sets `APP_HOST=0.0.0.0`, so the server accepts connections
+from outside the container. That wins over `host` in `app.yml`. See
+[Listen address](portable.md#listen-address) if you build your own
+image.
+
 ## Custom data root
 
 Override with `MOCKZILLA_DATA`:

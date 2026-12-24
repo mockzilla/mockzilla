@@ -12,6 +12,7 @@ import (
 type AppConfig struct {
 	Title       string `yaml:"title" env:"APP_TITLE"`
 	Port        int    `yaml:"port" env:"APP_PORT"`
+	Host        string `yaml:"host" env:"APP_HOST"`
 	BaseURL     string `yaml:"baseURL" env:"APP_BASE_URL"`
 	InternalURL string `yaml:"internalURL" env:"APP_INTERNAL_URL"`
 	HomeURL     string `yaml:"homeURL" env:"APP_HOME_URL"`

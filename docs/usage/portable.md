@@ -44,7 +44,7 @@ Try it now, no files needed:
 mockzilla https://petstore3.swagger.io/api/v3/openapi.json
 ```
 
-The server starts on port 2200 with the Petstore API mounted at
+The server starts on `http://localhost:2200` with the Petstore API mounted at
 `/petstore3.swagger.io/...` (the host is used as the service name when
 the URL ends with a generic filename like `openapi.json`). Override
 with `--mount`:
@@ -224,6 +224,7 @@ are skipped during the static scan.
 | Flag | Description |
 |------|-------------|
 | `--port N` | Server port (0 = OS picks; default: from `app.yml` or 2200) |
+| `--host ADDR` | [Address to listen on](#listen-address) (default: from `app.yml` or this machine only) |
 | `--ready-stamp` | Emit a single JSON line on stdout once the listener is bound |
 
 ### Single-service convenience flags
@@ -240,6 +241,35 @@ single spec file or single-folder arg):
 
 For multi-service runs, put these settings in each service's
 `config.yml` / `context.yml` instead.
+
+## Listen address
+
+By default only your own machine can reach the server. It listens on
+`127.0.0.1` and `::1`.
+
+To let other devices in, listen on all interfaces:
+
+```bash
+mockzilla --host 0.0.0.0 petstore.yml
+```
+
+The `APP_HOST` environment variable and `host` in `app.yml` do the
+same. The flag wins over the variable, and the variable wins over the
+file.
+
+You also need this on Linux when a container calls a server that runs
+on the host.
+
+In a container the default is all interfaces, so a published port
+works. The official Docker image sets `APP_HOST=0.0.0.0`. In your own
+image the binary looks for Docker, Podman and Kubernetes, or checks
+that it is the container's main process. If you start it from a script
+on another platform, set `APP_HOST=0.0.0.0` in your Dockerfile.
+
+Version 2.17.0 and older listened on all interfaces everywhere.
+
+App mode (`mockzilla` with a generated project) still listens on all
+interfaces by default. `APP_HOST` and `host` work there too.
 
 ## Per-service `config.yml`
 
@@ -285,7 +315,7 @@ history:
   duration: 1h
 ```
 
-The `--port` CLI flag overrides this.
+The `--port` and `--host` CLI flags override this.
 
 ## Hot reload
 
