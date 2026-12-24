@@ -18,6 +18,8 @@ const localhost = "localhost"
 
 var loopbackHosts = []string{"127.0.0.1", "::1"}
 
+var dialTimeout = net.DialTimeout
+
 var containerMarkers = []string{"/.dockerenv", "/run/.containerenv"}
 
 // isContainer reports whether process pid runs in a container, where loopback is out of reach for clients.
@@ -75,11 +77,15 @@ func checkPortFree(appCfg *config.AppConfig) error {
 		hosts = loopbackHosts
 	}
 	for _, host := range hosts {
-		conn, err := net.DialTimeout("tcp", net.JoinHostPort(host, strconv.Itoa(appCfg.Port)), 250*time.Millisecond)
+		conn, err := dialTimeout("tcp", net.JoinHostPort(host, strconv.Itoa(appCfg.Port)), 250*time.Millisecond)
 		if err != nil {
 			continue
 		}
 		_ = conn.Close()
+		// Another machine answered: the listen itself gives the true error.
+		if !conn.LocalAddr().(*net.TCPAddr).IP.Equal(conn.RemoteAddr().(*net.TCPAddr).IP) {
+			continue
+		}
 		return &net.OpError{
 			Op:   "listen",
 			Net:  "tcp",

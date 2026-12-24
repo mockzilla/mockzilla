@@ -34,6 +34,14 @@ func setContainer(t *testing.T, inside bool) {
 
 const emptySpec = "openapi: 3.0.0\ninfo:\n  title: t\n  version: \"1\"\npaths: {}\n"
 
+type addrConn struct {
+	net.Conn
+	local, remote net.Addr
+}
+
+func (c addrConn) LocalAddr() net.Addr  { return c.local }
+func (c addrConn) RemoteAddr() net.Addr { return c.remote }
+
 func hasIPv6() bool {
 	l, err := net.Listen("tcp", "[::1]:0")
 	if err != nil {
@@ -166,6 +174,24 @@ func TestBindListeners(t *testing.T) {
 			})
 		}
 	}
+
+	t.Run("Address of another machine that has the port open", func(t *testing.T) {
+		local, remote := net.Pipe()
+		t.Cleanup(func() { _ = remote.Close() })
+		dialTimeout = func(string, string, time.Duration) (net.Conn, error) {
+			return addrConn{
+				Conn:   local,
+				local:  &net.TCPAddr{IP: net.ParseIP("198.51.100.7"), Port: 50000},
+				remote: &net.TCPAddr{IP: net.ParseIP("192.0.2.1"), Port: 2200},
+			}, nil
+		}
+		t.Cleanup(func() { dialTimeout = net.DialTimeout })
+
+		listeners, err := bindListeners(&config.AppConfig{Host: "192.0.2.1", Port: 2200})
+		closeAll(listeners)
+		require.Error(t, err)
+		assert.NotErrorIs(t, err, syscall.EADDRINUSE)
+	})
 
 	t.Run("Unknown host", func(t *testing.T) {
 		_, err := bindListeners(&config.AppConfig{Host: "256.0.0.1"})
