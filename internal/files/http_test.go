@@ -195,3 +195,37 @@ func TestReadFileOrURL(t *testing.T) {
 		assert.Error(err) // Expected to fail on connection
 	})
 }
+
+func TestReadWithAddresses(t *testing.T) {
+	assert := assert2.New(t)
+
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/first":
+			http.Redirect(w, r, "/second", http.StatusFound)
+		case "/second":
+			http.Redirect(w, r, srv.URL+"/spec.yml", http.StatusFound)
+		default:
+			_, _ = io.WriteString(w, "openapi: 3.0.0\n")
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	t.Run("url-with-redirects", func(t *testing.T) {
+		content, urls, err := ReadWithAddresses(srv.URL + "/first")
+		assert.NoError(err)
+		assert.Equal("openapi: 3.0.0\n", string(content))
+		assert.Equal([]string{srv.URL + "/first", srv.URL + "/second", srv.URL + "/spec.yml"}, urls)
+	})
+
+	t.Run("file", func(t *testing.T) {
+		path := t.TempDir() + "/spec.yml"
+		assert.NoError(SaveFile(path, []byte("openapi: 3.0.0\n")))
+
+		content, urls, err := ReadWithAddresses(path)
+		assert.NoError(err)
+		assert.Equal("openapi: 3.0.0\n", string(content))
+		assert.Empty(urls)
+	})
+}

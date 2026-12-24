@@ -36,7 +36,7 @@ Examples:
 				return fmt.Errorf("--format must be text or json, got %q", flagFormat)
 			}
 
-			specBytes, err := readSpec(args[0])
+			specBytes, _, err := readSpec(args[0])
 			if err != nil {
 				return fmt.Errorf("reading spec: %w", err)
 			}

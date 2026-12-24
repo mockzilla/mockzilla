@@ -166,7 +166,7 @@ func GenerateService(opts ServiceOptions) error {
 	}
 
 	// Read the spec file
-	specContents, err := files.ReadFileOrURL(specFile)
+	specContents, specURLs, err := files.ReadWithAddresses(specFile)
 	if err != nil {
 		return fmt.Errorf("reading spec file: %w", err)
 	}
@@ -204,6 +204,10 @@ func GenerateService(opts ServiceOptions) error {
 	}
 	var parts mockzillaParts
 	cfg, err := codegenconfig.Parse(codegenCfgContents, setupDir, func(c *codegenconfig.Config) {
+		// The spec goes in as bytes, so its URL has to say which host its refs may lead to.
+		if c.Spec.Path == "" && files.IsURL(specFile) {
+			c.Spec.Path = specFile
+		}
 		parts = addMockzillaParts(c, setupDir, compressSpec)
 	})
 	if parts.err != nil {
@@ -219,7 +223,7 @@ func GenerateService(opts ServiceOptions) error {
 		}
 	}
 
-	res, err := codegen.Generate(context.Background(), cfg, codegen.WithSpec(specContents))
+	res, err := codegen.Generate(context.Background(), cfg, codegen.WithSpec(specContents), codegen.WithRedirects(specURLs...))
 	if err != nil {
 		return fmt.Errorf("generating code: %w", err)
 	}

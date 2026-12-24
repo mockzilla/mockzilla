@@ -58,7 +58,7 @@ Examples:
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			specBytes, err := readSpec(args[0])
+			specBytes, specURLs, err := readSpec(args[0])
 			if err != nil {
 				return fmt.Errorf("reading spec: %w", err)
 			}
@@ -76,6 +76,7 @@ Examples:
 			output, err := simplify.Simplify(specBytes, simplify.Options{
 				ConfigYAML:         configBytes,
 				ConfigDir:          configDir,
+				SpecURLs:           specURLs,
 				OptionalProperties: buildOptionalConfig(cmd, flagOptional, flagOptionalMin, flagOptionalMax),
 			})
 			if err != nil {
@@ -133,11 +134,12 @@ func buildOptionalConfig(cmd *cobra.Command, fixed, min, max int) *config.Option
 	}
 }
 
-func readSpec(path string) ([]byte, error) {
+func readSpec(path string) ([]byte, []string, error) {
 	if path == "-" {
-		return io.ReadAll(os.Stdin)
+		content, err := io.ReadAll(os.Stdin)
+		return content, nil, err
 	}
-	return files.ReadFileOrURL(path)
+	return files.ReadWithAddresses(path)
 }
 
 func writeOutput(content []byte, out string) error {

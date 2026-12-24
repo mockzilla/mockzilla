@@ -1,6 +1,9 @@
 package simplify
 
 import (
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -165,6 +168,46 @@ actions:
 	out, err := Simplify([]byte(spec), Options{ConfigYAML: []byte(cfg), ConfigDir: dir})
 	require.NoError(t, err)
 	assert.Contains(t, string(out), "Overlaid summary")
+}
+
+func TestSimplify_RefsToWebHosts(t *testing.T) {
+	serve := func() string {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, "type: object\nproperties:\n  name: {type: string}\n")
+		}))
+		t.Cleanup(srv.Close)
+		return srv.URL
+	}
+	home, other := serve(), serve()
+
+	for _, tc := range []struct {
+		name    string
+		ref     string
+		urls    []string
+		cfg     string
+		wantErr string
+	}{
+		{name: "own host", ref: home + "/pet.yml", urls: []string{home + "/openapi.yml"}, cfg: "spec: {}"},
+		{name: "own host, relative", ref: "./pet.yml", urls: []string{home + "/openapi.yml"}, cfg: "spec: {}"},
+		{name: "host of a redirect", ref: other + "/pet.yml", urls: []string{home + "/openapi.yml", other + "/openapi.yml"}, cfg: "spec: {}"},
+		{name: "spec.path of the config is kept", ref: "./pet.yml", urls: []string{"http://127.0.0.1:1/openapi.yml"}, cfg: "spec: {path: '" + home + "/openapi.yml'}"},
+		{name: "other host", ref: other + "/pet.yml", urls: []string{home + "/openapi.yml"}, cfg: "spec: {}", wantErr: other + "/pet.yml: refs to other web hosts need spec.allow-remote-refs: true in the config"},
+		{name: "spec without a URL", ref: other + "/pet.yml", cfg: "spec: {}", wantErr: other + "/pet.yml: refs to other web hosts need spec.allow-remote-refs: true in the config"},
+		{name: "other host allowed in the config", ref: other + "/pet.yml", urls: []string{home + "/openapi.yml"}, cfg: "spec: {allow-remote-refs: true}"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spec := "openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths: {}\ncomponents:\n  schemas:\n    Pet: {$ref: '" + tc.ref + "'}\n"
+
+			got, err := Simplify([]byte(spec), Options{ConfigYAML: []byte(tc.cfg), SpecURLs: tc.urls})
+
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Contains(t, string(got), "name:")
+		})
+	}
 }
 
 func TestSimplify_Errors(t *testing.T) {
