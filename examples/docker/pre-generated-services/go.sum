@@ -46,8 +46,8 @@ github.com/klauspost/cpuid/v2 v2.0.9 h1:lgaqFMSdTdQYdZ04uHyN2d/eKdOMyi2YLSvlQIBF
 github.com/klauspost/cpuid/v2 v2.0.9/go.mod h1:FInQzS24/EEf25PyTYn52gqo7WaD8xa0213Md/qVLRg=
 github.com/leodido/go-urn v1.5.0 h1:pLqT2kq1zpHW/1D18QMjMpdtX7cekxqtJJjg5ANyWw0=
 github.com/leodido/go-urn v1.5.0/go.mod h1:9BORnCDhdPBJNDEX+w1bJisa8yOKYi116VeO96s4ifE=
-github.com/mockzilla/mockzilla-codegen v1.1.2-0.20261224125120-2927fe13c4a8 h1:j8XgDoCem+lCvTyl4jkG8W/1UflyLY8OAsjvoeB4HSw=
-github.com/mockzilla/mockzilla-codegen v1.1.2-0.20261224125120-2927fe13c4a8/go.mod h1:p+OV115s0y9gLLovLib8Jsd2eoreXukBNvF0DxfhkOk=
+github.com/mockzilla/mockzilla-codegen v1.1.2-0.20261224132822-dd419d6b3981 h1:m5i4XsYPOP4TXnYVVNAz1hXUF/oyU0CZ0al5cjaEIc0=
+github.com/mockzilla/mockzilla-codegen v1.1.2-0.20261224132822-dd419d6b3981/go.mod h1:p+OV115s0y9gLLovLib8Jsd2eoreXukBNvF0DxfhkOk=
 github.com/pb33f/jsonpath v0.8.2 h1:Ou4C7zjYClBm97dfZjDCjdZGusJoynv/vrtiEKNfj2Y=
 github.com/pb33f/jsonpath v0.8.2/go.mod h1:zBV5LJW4OQOPatmQE2QdKpGQJvhDTlE5IEj6ASaRNTo=
 github.com/pb33f/libopenapi v0.38.7 h1:Q2jfgRPdnU38WW8wQvrX2HEPGiqsxj01PX1BHmAEihc=

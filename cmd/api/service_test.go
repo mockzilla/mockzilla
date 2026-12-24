@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"compress/gzip"
 	"io"
 	"net/http"
@@ -66,30 +67,44 @@ paths:
               schema: {$ref: "` + ref + `"}
 `
 	}
-	other := serve(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, pet) })
+	other := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/moved.yml" {
+			_, _ = io.WriteString(w, specWith("http://"+r.Host+"/pet.yml"))
+			return
+		}
+		_, _ = io.WriteString(w, pet)
+	})
 
 	for _, tc := range []struct {
 		name    string
+		path    string
 		ref     string
 		config  string
 		wantErr string
 	}{
 		{name: "same host", ref: "{home}/pet.yml"},
 		{name: "same host, relative", ref: "./pet.yml"},
-		{name: "other host", ref: other + "/pet.yml", wantErr: other + "/pet.yml: refs to other web hosts need -allow-remote-refs, or spec.allow-remote-refs: true in the config"},
+		{name: "other host", ref: other + "/pet.yml", wantErr: other + "/pet.yml: refs to other web hosts need spec.allow-remote-refs: true in the config, or generate -allow-remote-refs"},
+		{name: "host the spec was redirected to", path: "/moved.yml", ref: other + "/pet.yml"},
+		{name: "spec.path of the config is kept", ref: "./other/pet.yml", config: "spec: {path: '" + other + "/openapi.yml'}\n"},
 		{name: "other host allowed in codegen.yml", ref: other + "/pet.yml", config: "spec: {allow-remote-refs: true}\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var home string
 			home = serve(t, func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path == "/pet.yml" {
+				switch r.URL.Path {
+				case "/pet.yml":
 					_, _ = io.WriteString(w, pet)
-					return
+				case "/openapi.yml":
+					_, _ = io.WriteString(w, specWith(strings.ReplaceAll(tc.ref, "{home}", home)))
+				case "/moved.yml":
+					http.Redirect(w, r, other+"/moved.yml", http.StatusFound)
+				default:
+					http.NotFound(w, r)
 				}
-				_, _ = io.WriteString(w, specWith(strings.ReplaceAll(tc.ref, "{home}", home)))
 			})
 			dir := t.TempDir()
-			opts := ServiceOptions{Name: "pets", OutputDir: dir, SpecPath: home + "/openapi.yml", Quiet: true}
+			opts := ServiceOptions{Name: "pets", OutputDir: dir, SpecPath: home + cmp.Or(tc.path, "/openapi.yml"), Quiet: true}
 			if tc.config != "" {
 				opts.CodegenConfigPath = filepath.Join(t.TempDir(), "codegen.yml")
 				require.NoError(t, os.WriteFile(opts.CodegenConfigPath, []byte(tc.config), 0o644))
@@ -109,6 +124,17 @@ paths:
 			assert.Regexp(t, `type Pet struct \{\n\tName +\*string`, string(got))
 		})
 	}
+
+	t.Run("spec on disk, relative to setup", func(t *testing.T) {
+		dir := t.TempDir()
+		setup := filepath.Join(dir, "pets", "setup")
+		require.NoError(t, os.MkdirAll(setup, 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(setup, "pet.yml"), []byte(pet), 0o644))
+		spec := filepath.Join(t.TempDir(), "openapi.yml")
+		require.NoError(t, os.WriteFile(spec, []byte(specWith("./pet.yml")), 0o644))
+
+		require.NoError(t, GenerateService(ServiceOptions{Name: "pets", OutputDir: dir, SpecPath: spec, Quiet: true}))
+	})
 }
 
 func TestWriteCompressedSpec(t *testing.T) {

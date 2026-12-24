@@ -83,7 +83,7 @@ components:
 	code := runGenerate([]string{"generate", spec, "-o", out}, &stdout, &stderr)
 	assert.Equal(t, 1, code)
 	assert.Equal(t, "mockzilla: "+spec+":6:17: load referenced file: "+srv.URL+"/pet.yml: refs to other web hosts need "+
-		"-allow-remote-refs, or spec.allow-remote-refs: true in the config\n", stderr.String())
+		"spec.allow-remote-refs: true in the config, or generate -allow-remote-refs\n", stderr.String())
 	assert.NoFileExists(t, out)
 
 	code = runGenerate([]string{"generate", spec, "-o", out, "--allow-remote-refs"}, &stdout, &stderr)

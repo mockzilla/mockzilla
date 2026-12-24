@@ -49,10 +49,10 @@ A spec can refer to other files with `$ref`.
 A `$ref` to any other web address stops the run before a file is written:
 
 ```
-mockzilla: /work/openapi.yml:12:17: load referenced file: https://schemas.example.com/pet.yml: refs to other web hosts need -allow-remote-refs, or spec.allow-remote-refs: true in the config
+mockzilla: /work/openapi.yml:12:17: load referenced file: https://schemas.example.com/pet.yml: refs to other web hosts need spec.allow-remote-refs: true in the config, or generate -allow-remote-refs
 ```
 
-When you trust those hosts, allow them with the flag:
+To follow them, use the flag:
 
 ```bash
 mockzilla generate openapi.yml -allow-remote-refs
@@ -64,6 +64,9 @@ Or in the config:
 spec:
   allow-remote-refs: true
 ```
+
+When the spec itself is redirected, every host on the way counts as its own. Network share paths
+count as another host.
 
 ## Exit Codes
 

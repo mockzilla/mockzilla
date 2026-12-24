@@ -166,7 +166,7 @@ func GenerateService(opts ServiceOptions) error {
 	}
 
 	// Read the spec file
-	specContents, err := files.ReadFileOrURL(specFile)
+	specContents, specURLs, err := files.ReadWithAddresses(specFile)
 	if err != nil {
 		return fmt.Errorf("reading spec file: %w", err)
 	}
@@ -223,7 +223,7 @@ func GenerateService(opts ServiceOptions) error {
 		}
 	}
 
-	res, err := codegen.Generate(context.Background(), cfg, codegen.WithSpec(specContents))
+	res, err := codegen.Generate(context.Background(), cfg, codegen.WithSpec(specContents), codegen.WithRedirects(specURLs...))
 	if err != nil {
 		return fmt.Errorf("generating code: %w", err)
 	}

@@ -6,7 +6,7 @@ replace github.com/mockzilla/mockzilla/v2 => ../
 
 require (
 	github.com/go-chi/chi/v5 v5.5.0
-	github.com/mockzilla/mockzilla-codegen v1.1.2-0.20261224125120-2927fe13c4a8
+	github.com/mockzilla/mockzilla-codegen v1.1.2-0.20261224132822-dd419d6b3981
 	github.com/mockzilla/mockzilla/v2 v2.0.0
 )
 

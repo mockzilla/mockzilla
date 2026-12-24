@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -164,6 +166,35 @@ paths:
 	assert.NotContains(t, string(got), "/drop:")
 }
 
+func TestSimplifyCommand_RefsOnTheSpecHost(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/pet.yml" {
+			_, _ = io.WriteString(w, "type: object\nproperties:\n  name: {type: string}\n")
+			return
+		}
+		_, _ = io.WriteString(w, `openapi: 3.0.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Pet: {$ref: "./pet.yml"}
+`)
+	}))
+	t.Cleanup(srv.Close)
+	dir := t.TempDir()
+	cfg := filepath.Join(dir, "codegen.yaml")
+	out := filepath.Join(dir, "out.yml")
+	require.NoError(t, os.WriteFile(cfg, []byte("spec: {}\n"), 0o644))
+
+	cmd := simplifyCommand()
+	cmd.SetArgs([]string{"--config", cfg, "--output", out, srv.URL + "/openapi.yml"})
+	require.NoError(t, cmd.Execute())
+
+	got, err := os.ReadFile(out)
+	require.NoError(t, err)
+	assert.Contains(t, string(got), "name:")
+}
+
 func TestSimplifyCommand_ErrorPaths(t *testing.T) {
 	t.Run("missing spec file", func(t *testing.T) {
 		cmd := simplifyCommand()
@@ -205,9 +236,10 @@ func TestReadSpecFromStdin(t *testing.T) {
 	os.Stdin = r
 	t.Cleanup(func() { os.Stdin = orig })
 
-	got, err := readSpec("-")
+	got, urls, err := readSpec("-")
 	require.NoError(t, err)
 	assert.Equal(t, payload, string(got))
+	assert.Empty(t, urls)
 }
 
 func TestWriteOutput(t *testing.T) {
