@@ -40,6 +40,18 @@ The command automatically detects whether the source is a URL or a local path:
 - **URL provided**: The URL is embedded in `generate.go`. The spec is fetched at generation time.
 - **Local path provided**: The file is copied into the setup directory as `openapi.yml`.
 
+A spec from a URL can refer to other files on its own host. A relative `$ref` is resolved against
+that URL, also when `setup/` has a file of that name. A `$ref` to any other web host needs this in
+`setup/codegen.yml`:
+
+```yaml
+spec:
+  allow-remote-refs: true
+```
+
+On the first run there is no `setup/codegen.yml` yet. Pass a file with this key as
+`-codegen-config`. Later runs read `setup/codegen.yml` only.
+
 ## Output Structure
 
 The command creates a service directory with this structure:
@@ -106,7 +118,8 @@ After initial generation, you can regenerate the service by running:
 cd <service-dir> && go generate
 ```
 
-Or simply run the service command again from the service directory.
+`go generate` keeps the URL of the spec. The service command without a source uses the copy in
+`setup/`, and a `$ref` in that copy to the host it came from counts as another web host.
 
 ## Configuration
 

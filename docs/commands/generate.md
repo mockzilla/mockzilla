@@ -31,10 +31,42 @@ Without a config file the defaults hold: models only, in `./gen.go`.
 | `-no-server`, `-no-client`, `-no-mcp` | Leave that part out, whatever the config says. |
 | `-o <file>` | Replaces `output.file`, relative to the current folder. |
 | `-package <name>` | Replaces `package`. |
+| `-allow-remote-refs` | Follow a `$ref` to any web host. See [refs to other files](#refs-to-other-files). |
 | `spec` | A spec file or URL that replaces `spec.path`, relative to the current folder. |
 
 The config keys are in the
 [mockzilla-codegen configuration reference](https://github.com/mockzilla/mockzilla-codegen/blob/main/docs/config.md).
+
+## Refs to Other Files
+
+A spec can refer to other files with `$ref`.
+
+| The spec is | It can refer to |
+|-------------|-----------------|
+| on disk | files on disk |
+| on the web | its own host: the same scheme, host and port |
+
+A `$ref` to any other web address stops the run before a file is written:
+
+```
+mockzilla: /work/openapi.yml:12:17: load referenced file: https://schemas.example.com/pet.yml: refs to other web hosts need spec.allow-remote-refs: true in the config, or generate -allow-remote-refs
+```
+
+To follow them, use the flag:
+
+```bash
+mockzilla generate openapi.yml -allow-remote-refs
+```
+
+Or in the config:
+
+```yaml
+spec:
+  allow-remote-refs: true
+```
+
+When the spec itself is redirected, every host on the way counts as its own. Network share paths
+count as another host.
 
 ## Exit Codes
 

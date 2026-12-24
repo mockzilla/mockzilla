@@ -28,6 +28,10 @@ type Options struct {
 	// ConfigDir is the folder relative paths in ConfigYAML resolve against.
 	ConfigDir string
 
+	// SpecURLs are the URLs the spec came through when it is from the web: its own first, then
+	// each redirect. With ConfigYAML, refs may lead to their hosts.
+	SpecURLs []string
+
 	// OptionalProperties controls pruning of optional schema properties:
 	//   nil               keep every optional property
 	//   &{Min:0, Max:0}   drop every optional property
@@ -44,7 +48,7 @@ type Options struct {
 // Examples are deliberately preserved to avoid breaking $ref targets pointing
 // at components/examples.
 func Simplify(specBytes []byte, opts Options) ([]byte, error) {
-	doc, err := loadDocument(specBytes, opts.ConfigYAML, opts.ConfigDir)
+	doc, err := loadDocument(specBytes, opts)
 	if err != nil {
 		return nil, fmt.Errorf("loading OpenAPI spec: %w", err)
 	}
@@ -64,17 +68,21 @@ func Simplify(specBytes []byte, opts Options) ([]byte, error) {
 	return model.RenderWithIndention(indent), nil
 }
 
-// loadDocument parses the OpenAPI bytes and, when configYAML is non-empty,
+// loadDocument parses the OpenAPI bytes and, when opts.ConfigYAML is non-empty,
 // prepares them with the mockzilla-codegen config (overlays, filter, prune)
 // before returning. The document has the circular-ref check disabled.
-func loadDocument(specBytes, configYAML []byte, configDir string) (libopenapi.Document, error) {
-	if len(configYAML) > 0 {
-		cfg, err := codegenconfig.Parse(configYAML, configDir)
+func loadDocument(specBytes []byte, opts Options) (libopenapi.Document, error) {
+	if len(opts.ConfigYAML) > 0 {
+		cfg, err := codegenconfig.Parse(opts.ConfigYAML, opts.ConfigDir, func(c *codegenconfig.Config) {
+			if c.Spec.Path == "" && len(opts.SpecURLs) > 0 {
+				c.Spec.Path = opts.SpecURLs[0]
+			}
+		})
 		if err != nil {
 			return nil, fmt.Errorf("parsing config: %w", err)
 		}
 
-		specBytes, _, err = codegen.Prepare(context.Background(), cfg, codegen.WithSpec(specBytes))
+		specBytes, _, err = codegen.Prepare(context.Background(), cfg, codegen.WithSpec(specBytes), codegen.WithRedirects(opts.SpecURLs...))
 		if err != nil {
 			return nil, fmt.Errorf("preparing spec: %w", err)
 		}
