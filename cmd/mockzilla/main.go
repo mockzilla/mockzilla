@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -214,8 +215,7 @@ func runAppMode(args []string) int {
 	}
 
 	// Configure server
-	port := getEnv("PORT", "2200")
-	addr := fmt.Sprintf(":%s", port)
+	addr := listenAddr(router.Config())
 
 	server := &http.Server{
 		Addr:         addr,
@@ -229,7 +229,7 @@ func runAppMode(args []string) int {
 	go func() {
 		log.Printf("Starting mockzilla Server on %s", addr)
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Fatalf("Server failed to start: %v", err)
+			log.Fatalf("Server failed to start: %v", portable.HostError(err, router.Config().Host, ""))
 		}
 	}()
 
@@ -307,6 +307,10 @@ func runCobraSubcommand(sub *cobra.Command, args []string) int {
 	return exitCodeShutdown
 }
 
+func listenAddr(appCfg *config.AppConfig) string {
+	return net.JoinHostPort(appCfg.Host, getEnv("PORT", "2200"))
+}
+
 func getEnv(key, defaultValue string) string {
 	if value := os.Getenv(key); value != "" {
 		return value
@@ -332,6 +336,8 @@ Usage:
 
 Portable-mode flags:
   --port N            Server port (0 = let the OS pick a free port; default 2200)
+  --host ADDR         Address to listen on (default: this machine only, or all
+                      interfaces in a container; 0.0.0.0 = all interfaces)
   --ready-stamp       Emit a single JSON line on stdout once the listener is bound
                       (for programmatic supervisors like the mockzilla MCP bridge)
 
@@ -368,11 +374,12 @@ Layout:
       users/post/meta.json     # optional: {"status":201,"headers":{...}} for POST /users
       users/{id}/delete/meta.json  # optional: alone, a bodiless endpoint -> DELETE /users/{id}
       users/{id}/index.json    # optional static endpoint -> GET /users/{id}
-    app.yml                    # optional global: port, history, storage, etc.
+    app.yml                    # optional global: port, host, history, storage, etc.
 
 Examples:
   mockzilla https://petstore3.swagger.io/api/v3/openapi.json
   mockzilla --port 3000 ./services/
+  mockzilla --host 0.0.0.0 petstore.yml
   mockzilla --latency 50ms --mount pets/v2 petstore.yml
   mockzilla petstore.mockz
   mockzilla https://example.com/my-api.mockz

@@ -20,6 +20,7 @@ volumes:
 |--------|------|---------|-------------|
 | `title` | string | `Mockzilla` | App title displayed in UI |
 | `port` | int | `2200` | Server port |
+| `host` | string | - | Address to listen on. See [Listen address](../usage/portable.md#listen-address) |
 | `baseURL` | string | - | Public base URL (e.g., `https://api.example.com`) |
 | `internalURL` | string | - | Internal URL for service-to-service calls |
 | `homeURL` | string | `/` | URL for the UI home page (see [HomeURL and root-mounted services](#homeurl-and-root-mounted-services) below) |
@@ -225,6 +226,7 @@ A bad `REDIS_*` value stops Redis storage from opening instead, because skipping
 |----------|-----------|
 | `APP_TITLE` | `title` |
 | `APP_PORT` | `port` |
+| `APP_HOST` | `host` |
 | `APP_BASE_URL` | `baseURL` |
 | `APP_INTERNAL_URL` | `internalURL` |
 | `APP_HOME_URL` | `homeURL` |

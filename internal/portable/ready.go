@@ -2,7 +2,6 @@ package portable
 
 import (
 	"encoding/json"
-	"fmt"
 	"sort"
 )
 
@@ -27,7 +26,7 @@ type readyService struct {
 // it is actually mounted at (which may differ from `/` + name when a
 // service overrides its mount). Names are sorted so the line is
 // deterministic across runs.
-func buildReadyStamp(port int, homeURL string, services []readyService) (string, error) {
+func buildReadyStamp(port int, url string, services []readyService) (string, error) {
 	sorted := make([]readyService, len(services))
 	copy(sorted, services)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Name < sorted[j].Name })
@@ -35,7 +34,7 @@ func buildReadyStamp(port int, homeURL string, services []readyService) (string,
 	stamp := readyStamp{
 		Status:   "ready",
 		Port:     port,
-		URL:      fmt.Sprintf("http://localhost:%d%s", port, homeURL),
+		URL:      url,
 		Services: sorted,
 	}
 	out, err := json.Marshal(stamp)

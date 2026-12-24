@@ -48,7 +48,7 @@ type Setup struct {
 
 	handlers    map[string]*swappableHandler
 	flags       flags
-	listener    net.Listener
+	listeners   []net.Listener
 	validatorWG sync.WaitGroup
 }
 
@@ -131,6 +131,14 @@ func BuildSetup(args []string) (*Setup, error) {
 		appCfg.Port = 2200
 	}
 
+	if fl.host != "" {
+		appCfg.Host = fl.host
+	}
+	chosenHost := appCfg.Host
+	if appCfg.Host == "" && !isContainer(os.Getpid()) {
+		appCfg.Host = localhost
+	}
+
 	// If any service wants the root mount, move the UI off `/` so chi can host
 	// the service there. The dotted `/.ui` aligns with `/.services`, `/.history`.
 	// Skip when the UI is disabled (nothing mounted at `/` to conflict with).
@@ -158,19 +166,19 @@ func BuildSetup(args []string) (*Setup, error) {
 
 	// Bind before registering services so connections that arrive during the
 	// spec parse queue in the backlog instead of being refused.
-	listener, err := bindListener(appCfg)
+	listeners, err := bindListeners(appCfg)
 	if err != nil {
-		return nil, err
+		return nil, HostError(err, chosenHost, fl.host)
 	}
 
 	handlers := make(map[string]*swappableHandler)
 	setup := &Setup{
-		Router:   router,
-		AppCfg:   appCfg,
-		Services: services,
-		listener: listener,
-		handlers: handlers,
-		flags:    fl,
+		Router:    router,
+		AppCfg:    appCfg,
+		Services:  services,
+		listeners: listeners,
+		handlers:  handlers,
+		flags:     fl,
 	}
 	for _, svc := range services {
 		if err := registerService(router, svc, overrides, handlers, &setup.validatorWG); err != nil {
@@ -209,13 +217,15 @@ func Run(args []string) int {
 		IdleTimeout:  60 * time.Second,
 	}
 
-	go func() {
-		slog.Info(fmt.Sprintf("Mockzilla portable mode on http://localhost:%d%s", setup.AppCfg.Port, setup.AppCfg.HomeURL))
-		if err := server.Serve(setup.listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			slog.Error("Server failed", "error", err)
-			os.Exit(1)
-		}
-	}()
+	slog.Info(startMessage(setup.AppCfg, setup.listeners))
+	for _, listener := range setup.listeners {
+		go func() {
+			if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				slog.Error("Server failed", "error", err)
+				os.Exit(1)
+			}
+		}()
+	}
 
 	go watchServices(setup.Services, setup.Router, setup.handlers)
 
@@ -258,6 +268,7 @@ func RunFS(fsys fs.FS, args []string) int {
 // service is registered.
 type flags struct {
 	port       int
+	host       string
 	readyStamp bool
 	// Single-service convenience knobs. Each applies only when exactly
 	// one service is registered; with multiple services the runner
@@ -317,19 +328,6 @@ func configureLogger() {
 	slog.SetDefault(logger)
 }
 
-func bindListener(appCfg *config.AppConfig) (net.Listener, error) {
-	addr := fmt.Sprintf(":%d", appCfg.Port)
-	listener, err := net.Listen("tcp", addr)
-	if err != nil {
-		slog.Error("Failed to bind listener", "addr", addr, "error", err)
-		return nil, err
-	}
-	if tcp, ok := listener.Addr().(*net.TCPAddr); ok {
-		appCfg.Port = tcp.Port
-	}
-	return listener, nil
-}
-
 // flagName strips the leading dashes from a flag arg ("--port" -> "port").
 func flagName(arg string) string {
 	return strings.TrimLeft(arg, "-")
@@ -344,6 +342,7 @@ func parseFlags(args []string) (flags, []string) {
 	fset := flag.NewFlagSet("portable", flag.ContinueOnError)
 	fl := flags{}
 	fset.IntVar(&fl.port, "port", -1, "Server port (0 = kernel picks; default: from app.yml or 2200)")
+	fset.StringVar(&fl.host, "host", "", "Address to listen on (default: from app.yml or this machine only; 0.0.0.0 = all interfaces)")
 	fset.BoolVar(&fl.readyStamp, "ready-stamp", false, "Emit a single JSON line on stdout once the listener is bound")
 	fset.StringVar(&fl.latency, "latency", "", "Latency for the single registered service (e.g. 100ms, 1s)")
 	fset.StringVar(&fl.mount, "mount", "", "Mount path for the single registered service (e.g. pets/v2)")
@@ -609,7 +608,7 @@ func emitReadyStamp(appCfg *config.AppConfig, router *api.Router) {
 	for name, item := range registered {
 		rs = append(rs, readyService{Name: name, Path: api.ServicePrefix(item.Config)})
 	}
-	stamp, err := buildReadyStamp(appCfg.Port, appCfg.HomeURL, rs)
+	stamp, err := buildReadyStamp(appCfg.Port, serverURL(appCfg), rs)
 	if err != nil {
 		slog.Error("Failed to build ready stamp", "error", err)
 		return

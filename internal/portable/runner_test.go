@@ -556,10 +556,10 @@ func TestBuildSetupBindsListenerBeforeServing(t *testing.T) {
 
 	setup, err := BuildSetup([]string{spec, "--port", "0"})
 	require.NoError(t, err)
-	require.NotNil(t, setup.listener, "BuildSetup must bind the listener before registering services")
-	t.Cleanup(func() { _ = setup.listener.Close() })
+	require.NotEmpty(t, setup.listeners, "BuildSetup must bind the listener before registering services")
+	t.Cleanup(func() { closeAll(setup.listeners) })
 
-	addr := fmt.Sprintf("127.0.0.1:%d", setup.listener.Addr().(*net.TCPAddr).Port)
+	addr := fmt.Sprintf("127.0.0.1:%d", setup.listeners[0].Addr().(*net.TCPAddr).Port)
 
 	// Bound before Serve, so a connection here queues in the backlog, not refused.
 	conn, err := net.DialTimeout("tcp", addr, 2*time.Second)
@@ -567,7 +567,7 @@ func TestBuildSetupBindsListenerBeforeServing(t *testing.T) {
 	_ = conn.Close()
 
 	srv := &http.Server{Handler: setup.Router}
-	go func() { _ = srv.Serve(setup.listener) }()
+	go func() { _ = srv.Serve(setup.listeners[0]) }()
 	t.Cleanup(func() { _ = srv.Close() })
 
 	resp, err := http.Get("http://" + addr + "/healthz")
@@ -587,7 +587,7 @@ func TestBuildSetupHidesDisabledURLs(t *testing.T) {
 
 		setup, err := BuildSetup([]string{dir, "--port", "0"})
 		require.NoError(t, err)
-		t.Cleanup(func() { _ = setup.listener.Close() })
+		t.Cleanup(func() { closeAll(setup.listeners) })
 
 		assert.Empty(t, setup.AppCfg.History.URL)
 		assert.Empty(t, setup.AppCfg.Replay.URL)
@@ -603,7 +603,7 @@ func TestBuildSetupHidesDisabledURLs(t *testing.T) {
 
 		setup, err := BuildSetup([]string{dir, "--port", "0"})
 		require.NoError(t, err)
-		t.Cleanup(func() { _ = setup.listener.Close() })
+		t.Cleanup(func() { closeAll(setup.listeners) })
 
 		assert.Empty(t, setup.AppCfg.History.URL)
 		assert.Empty(t, setup.AppCfg.Replay.URL)
@@ -621,7 +621,7 @@ func TestBuildSetupKeepsAppYmlOnBadEnv(t *testing.T) {
 
 	setup, err := BuildSetup([]string{dir, "--port", "0"})
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = setup.listener.Close() })
+	t.Cleanup(func() { closeAll(setup.listeners) })
 
 	assert.Equal(t, "admin", setup.AppCfg.BasicAuth.User)
 	assert.Equal(t, "secret", setup.AppCfg.BasicAuth.Password)

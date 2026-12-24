@@ -16,6 +16,10 @@
           "description": "Port number to listen on.",
           "default": 2200
         },
+        "host": {
+          "type": "string",
+          "description": "Address to listen on. 0.0.0.0 means all interfaces."
+        },
         "homeURL": {
           "type": "string",
           "description": "URL for the UI home page.",

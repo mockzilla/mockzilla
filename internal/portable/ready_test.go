@@ -6,8 +6,8 @@ import (
 )
 
 func TestBuildReadyStamp(t *testing.T) {
-	t.Run("sorts services and includes the home URL", func(t *testing.T) {
-		line, err := buildReadyStamp(2200, "/", []readyService{
+	t.Run("sorts services and includes the URL", func(t *testing.T) {
+		line, err := buildReadyStamp(2200, "http://localhost:2200/", []readyService{
 			{Name: "petstore", Path: "/petstore"},
 			{Name: "adyen", Path: "/adyen"},
 		})
@@ -44,7 +44,7 @@ func TestBuildReadyStamp(t *testing.T) {
 	})
 
 	t.Run("works with no services", func(t *testing.T) {
-		line, err := buildReadyStamp(3000, "/home", nil)
+		line, err := buildReadyStamp(3000, "http://localhost:3000/home", nil)
 		if err != nil {
 			t.Fatalf("buildReadyStamp returned error: %v", err)
 		}

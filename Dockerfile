@@ -23,6 +23,7 @@ RUN git describe --tags --abbrev=0 > version.txt || echo "dev" > version.txt
 
 FROM golang:1.27.5
 ENV CGO_ENABLED=1
+ENV APP_HOST=0.0.0.0
 
 WORKDIR /app
 
