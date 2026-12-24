@@ -28,9 +28,10 @@ jobs:
     steps:
       - name: Compute SHA256 hashes
         run: |
+          set -euo pipefail
           BASE_URL="https://github.com/mockzilla/mockzilla/releases/download/${TAG}"
           for arch in amd64 arm64; do
-            HASH=$(curl -sL "${BASE_URL}/mockzilla-${TAG}-windows-${arch}.exe" | sha256sum | awk '{print $1}')
+            HASH=$(curl -fsSL "${BASE_URL}/mockzilla-${TAG}-windows-${arch}.exe" | sha256sum | awk '{print $1}')
             echo "SHA_windows_${arch}=${HASH}" >> $GITHUB_ENV
           done
 

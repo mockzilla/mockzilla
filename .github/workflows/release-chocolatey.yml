@@ -29,7 +29,7 @@ jobs:
     needs: tag
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
@@ -40,7 +40,7 @@ jobs:
           TAG: ${{ needs.tag.outputs.tag }}
         run: |
           URL="https://github.com/mockzilla/mockzilla/releases/download/${TAG}/mockzilla-${TAG}-windows-amd64.exe"
-          HASH=$(curl -sL "$URL" | sha256sum | awk '{print toupper($1)}')
+          HASH=$(curl -fsSL "$URL" | sha256sum | awk '{print toupper($1)}')
           echo "amd64=$HASH" >> $GITHUB_OUTPUT
 
       - name: Substitute placeholders
