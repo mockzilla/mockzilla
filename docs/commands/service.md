@@ -40,6 +40,14 @@ The command automatically detects whether the source is a URL or a local path:
 - **URL provided**: The URL is embedded in `generate.go`. The spec is fetched at generation time.
 - **Local path provided**: The file is copied into the setup directory as `openapi.yml`.
 
+A spec from a URL can refer to other files on its own host. A `$ref` to any other web host needs
+this in `setup/codegen.yml`, or in the file you pass with `-codegen-config`:
+
+```yaml
+spec:
+  allow-remote-refs: true
+```
+
 ## Output Structure
 
 The command creates a service directory with this structure:

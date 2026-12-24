@@ -48,6 +48,8 @@ Mockzilla runs in two modes:
 - **[Portable](https://mockz.io/docs/mock-server/usage/portable/)** - point at OpenAPI specs and run. No code generation, no setup.
 - **[Codegen](https://mockz.io/docs/mock-server/usage/codegen/)** - generate typed Go handlers with custom logic and middleware.
 
+`mockzilla generate` writes plain Go code from a spec: models, a server or a client. A `$ref` to another web host needs [`-allow-remote-refs`](https://mockz.io/docs/mock-server/commands/generate/#refs-to-other-files).
+
 ## Use cases
 
 - **Local development** - mock APIs your backend hasn't built yet

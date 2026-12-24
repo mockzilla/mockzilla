@@ -33,6 +33,9 @@ go run github.com/mockzilla/mockzilla/v2/cmd/mockzilla@latest simplify [flags] <
 | `--optional-max` | Range mode: maximum optional properties per schema (requires `--optional-min`). |
 | `-h, --help` | Show help and exit. |
 
+With `--config`, refs to other files are read too. A `$ref` to a web host needs
+`spec.allow-remote-refs: true` in that config.
+
 `--optional` is mutually exclusive with `--optional-min`/`--optional-max`. The range-mode flags
 must be supplied together.
 

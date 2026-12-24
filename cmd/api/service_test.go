@@ -3,9 +3,12 @@ package api
 import (
 	"compress/gzip"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -36,6 +39,74 @@ func TestGenerateServiceBindsMultipartBody(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			body := multipartHandlerBody(t, string(gen), tc.handler)
 			assert.Contains(t, body, "runtime.DecodeMultipart(r, opts.Body,", "form is never decoded into the body struct")
+		})
+	}
+}
+
+func TestGenerateServiceFollowsRefs(t *testing.T) {
+	const pet = "type: object\nproperties:\n  name: {type: string}\n"
+	serve := func(t *testing.T, handler http.HandlerFunc) string {
+		t.Helper()
+		srv := httptest.NewServer(handler)
+		t.Cleanup(srv.Close)
+		return srv.URL
+	}
+	specWith := func(ref string) string {
+		return `openapi: 3.0.3
+info: {title: pets, version: "1"}
+paths:
+  /pet:
+    get:
+      operationId: getPet
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: "` + ref + `"}
+`
+	}
+	other := serve(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, pet) })
+
+	for _, tc := range []struct {
+		name    string
+		ref     string
+		config  string
+		wantErr string
+	}{
+		{name: "same host", ref: "{home}/pet.yml"},
+		{name: "same host, relative", ref: "./pet.yml"},
+		{name: "other host", ref: other + "/pet.yml", wantErr: other + "/pet.yml: refs to other web hosts need -allow-remote-refs, or spec.allow-remote-refs: true in the config"},
+		{name: "other host allowed in codegen.yml", ref: other + "/pet.yml", config: "spec: {allow-remote-refs: true}\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var home string
+			home = serve(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/pet.yml" {
+					_, _ = io.WriteString(w, pet)
+					return
+				}
+				_, _ = io.WriteString(w, specWith(strings.ReplaceAll(tc.ref, "{home}", home)))
+			})
+			dir := t.TempDir()
+			opts := ServiceOptions{Name: "pets", OutputDir: dir, SpecPath: home + "/openapi.yml", Quiet: true}
+			if tc.config != "" {
+				opts.CodegenConfigPath = filepath.Join(t.TempDir(), "codegen.yml")
+				require.NoError(t, os.WriteFile(opts.CodegenConfigPath, []byte(tc.config), 0o644))
+			}
+
+			err := GenerateService(opts)
+
+			gen := filepath.Join(dir, "pets", "gen.go")
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				assert.NoFileExists(t, gen)
+				return
+			}
+			require.NoError(t, err)
+			got, err := os.ReadFile(gen)
+			require.NoError(t, err)
+			assert.Regexp(t, `type Pet struct \{\n\tName +\*string`, string(got))
 		})
 	}
 }

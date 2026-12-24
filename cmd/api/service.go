@@ -204,6 +204,10 @@ func GenerateService(opts ServiceOptions) error {
 	}
 	var parts mockzillaParts
 	cfg, err := codegenconfig.Parse(codegenCfgContents, setupDir, func(c *codegenconfig.Config) {
+		// The spec goes in as bytes, so its URL has to say which host its refs may lead to.
+		if c.Spec.Path == "" && files.IsURL(specFile) {
+			c.Spec.Path = specFile
+		}
 		parts = addMockzillaParts(c, setupDir, compressSpec)
 	})
 	if parts.err != nil {
